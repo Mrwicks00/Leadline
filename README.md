@@ -1,0 +1,26 @@
+# Leadline
+
+UHI11 Hookathon (Active Management & Curation) · Project ID **HK-UHI11-1301**
+
+A curated liquidity hook whose curator can't move depositor money into a pool it can't safely exit.
+
+Before liquidity moves into a hooked Uniswap v4 pool, Leadline rehearses the deposit and withdrawal (then reverts) and reports what actually comes back: amount returned, the hook's cut, and whether removal can revert.
+
+## Status
+- Section A (proof) passed: 28/28 fork tests on Unichain Sepolia. See `docs/HISTORY.md`.
+- Build list: `TASKS.md`. Order of work: `docs/BUILD_ORDER.md`.
+
+## Docs
+Start with `CLAUDE.md`. Details live in `docs/`: CONTEXT (problem, evidence, rubric), ARCHITECTURE, PROOF_PLAN, VERIFY, THREAT_MODEL, DECISIONS, DEMO, BUILD_ORDER, HISTORY.
+
+## Commands
+```
+forge build
+forge test -vvv
+forge test --match-path "test/proof/*" --fork-url $UNICHAIN_SEPOLIA_RPC -vvv
+```
+
+## Evidence
+Research ledger: Signal Ledger (Signals sig-0071–0084, Opportunities opp-05).
+
+> Task 18 replaces this with the full judge-facing README (architecture, threat model, limitations, integration).

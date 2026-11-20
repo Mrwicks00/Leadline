@@ -1,0 +1,20 @@
+{
+  "chainId": 1301,
+  "network": "Unichain Sepolia",
+  "rpc": "https://sepolia.unichain.org",
+  "source": "https://docs.uniswap.org/contracts/v4/deployments (Unichain Sepolia: 1301)",
+  "verifiedOnForkBlock": 68304454,
+  "verifiedOn": "2026-11-20",
+  "uniswapV4": {
+    "PoolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
+    "PositionManager": "0xf969Aee60879C54bAAed9F3eD26147Db216Fd664",
+    "StateView": "0xc199F1072a74D4e905ABa1A84d9a45E2546B6222",
+    "V4Quoter": "0x572B9cDBcd8c2b8F3Fe849B9d250F35284455d7f",
+    "Permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    "UniversalRouter": "0xf70536B3bcC1bD1a972dc186A2cf84cC6da6Be5D",
+    "UniversalRouter_2_1_2": "0xDf38F24fE153761634Be942F9d859f3DBA857E95",
+    "PoolModifyLiquidityTest": "0x5fa728C0A5cfd51BEe4B060773f50554c0C8A7AB",
+    "PoolSwapTest": "0x9140a78c1a137C7ff1c151EC8231272aF78a99A4"
+  },
+  "leadline": {}
+}

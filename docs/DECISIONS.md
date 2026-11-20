@@ -1,0 +1,29 @@
+# Decisions log
+
+Append only. Format: date — decision — why — source.
+
+- **2026-11-17** — Build opp-05 (execution-based exit-value check for hooked v4 pools) for UHI11. — Gap confirmed in Revert, Arcadia, Panoptic source and the hooklist (730/5,271 hooks); scanners only read flags. Curator-grading ideas (Holdfast/Touchstone) dropped: Ranti and Darwin already do that in UHI11. — research chat, Signal Ledger opp-05
+- **2026-11-17** — Name: **Leadline** (backups: Sounding, Preflight). Checked clear of DeFi/v4 projects. Domains/handles not checked. — chat
+- **2026-11-17** — Registered; Project ID **HK-UHI11-1301**. — Atrium confirmation email
+- **2026-11-17** — Ship Leadline **inside a curator vault hook**, not as a standalone simulator. — Rubric Execution rewards hook callbacks / BaseHook / getHookPermissions; a vault whose curator is gated on-chain is curation and fits the theme. The registered description already covers this ("rebalancers and vaults call it as an admission gate"). — chat
+- **2026-11-17** — Simulate through the **real PositionManager path** so the hook sees the same caller. — Simulation fidelity is the core risk. — chat + second-AI review
+- **2026-11-17** — **Proof before spec**: 1 normal + 2 malicious hooks (fee, lock), then a hostile simulation-aware hook to mark coverage. — chat + second-AI review
+- **2026-11-17** — Revert integration is a **small fee-only adapter** over stored reports; own interface file (BUSL). — Interface is view-only, fees-only. — v4lend source
+- **2026-11-17** — Flag upgradeable hooks and admin powers; don't trust simulation alone. — 105 upgradeable hooks in registry. — chat
+- **2026-11-17** — Present rsETH as unsafe-integration evidence, not an exit-logic exploit. No universal-protection claim. — chat
+- **2026-11-17** — Fair share pricing in before-add/remove; **no spot pricing**. — Arrakis V1 drain; UHI9 slot0 feedback. — chat
+- **2026-11-17** — Owner-context fork checker (task 10) only if task 2 shows it's needed. — chat
+- **2026-11-17** — Demo on Unichain Sepolia; video in own voice with clean audio. — UHI10 feedback (grainy audio, AI-sounding pitch). — chat
+- **2026-11-17** — Rule: nothing gets built that isn't in TASKS.md. — chat
+- **2026-11-20** — Simulator mechanism: simulator unlocks the PoolManager itself and runs add/remove as PositionManager actions via `modifyLiquiditiesWithoutUnlock`, then reverts with the report from inside the callback. No funding, no Permit2, works for native ETH. — `modifyLiquidities` cannot be nested (`PoolManager.sol:105`); the without-unlock entry point exists (`PositionManager.sol:182`). Refines ARCHITECTURE §4, no redesign. Evidence VERIFY V-01/V-02 + proof tests.
+- **2026-11-20** — Dependencies pinned by commit: v4-core `59d3ecf5` (periphery's pin), v4-periphery `c6e4754d` (no tags exist), permit2 `cc56ad0f`, OpenZeppelin/uniswap-hooks `v1.2.1`, solmate `4b47a190`, OZ contracts `dbb6104c`. BaseHook comes from OZ uniswap-hooks (no longer in periphery). Solc 0.8.26, cancun. — V-05.
+- **2026-11-20** — Prototype simulator lives in `test/proof/ExitSimulatorProto.sol`, not `src/`; task 4 promotes it. — keeps rule 1 (nothing in `src/` before B).
+- **2026-11-20** — Gas exhaustion and returndata bombs are classed BLOCK_FAILED (blocked, never PASS); under-supplied gas reverts `InsufficientGas` instead of producing a false BLOCK. — H6.
+- **2026-11-20** — **Section A passed (criteria 1-6).** Limits recorded in THREAT_MODEL. **Plan-affecting finding (needs owner decision):** `extcodehash` + on-chain impl re-check cannot detect an upgradeable-proxy swap (H5): codehash is the proxy's and the impl slot isn't readable on-chain. T3/T4 mitigation must rest on (a) bytecode scan for EIP-1967 slot / delegatecall as BLOCK-by-default, (b) fresh re-simulation at gate time. ARCHITECTURE §5/§6 wording needs revising before task 5/6. Also: H2 evades external rehearsal; whether task 10 is needed is the owner's call (TASKS.md rule).
+- **2026-11-20 (owner)** — **H5 / upgrades:** drop codehash+impl re-check as an upgrade detector. Inspector does an on-chain bytecode scan (EIP-1967 impl/admin/beacon slot constants, EIP-1167 minimal-proxy pattern, DELEGATECALL opcode); any hit = upgradeable = BLOCK by default. False positives are acceptable (blocking a safe hook is fine; passing a risky one isn't). Plus mandatory re-rehearsal right before every vault move. — Section A finding.
+- **2026-11-20 (owner)** — **H2 / task 10:** don't build task 10 now. The vault rehearses as itself, so rehearsal and real move have the same sender and msgSender; a hook honest to the rehearsal is honest to the vault. Prove it with task 24. If task 24 fails, task 10 becomes todo. Public registry verdicts for third parties stay H2-limited; stated as a limit. — Section A finding.
+- **2026-11-20 (owner)** — **Burn exits:** add task 23. Rehearse DECREASE and BURN exits; the vault only exits through a path that was rehearsed and passed. — Section A finding.
+- **2026-11-20 (owner)** — Re-rehearsal at gate time is mandatory in the vault (V-03 becomes a requirement); stored registry verdicts are a public signal and a cheap pre-check, not the vault's defence. — H4/H5 results.
+- **2026-11-20 (owner)** — Housekeeping: git repo, restore README, RPC key, funded deployer key (tasks 25–28). Work proceeds in `docs/BUILD_ORDER.md` order with commits per phase. — chat
+- **2026-11-20** — `lib/` is git submodules at pinned commits (not plain clones), so a fresh `git clone --recursive` reproduces the build. forge-std was re-cloned at tag `v1.17.0` (`f3dae6e6`) because the first install had no git metadata; full suite re-run: 28/28. Other pins unchanged (see 2026-11-20 pin entry). Root branch is `main`. — Phase 0 / task 25.
+- **2026-11-20** — Commits carry no `Co-Authored-By` trailer. — owner's global CLAUDE.md rule.
