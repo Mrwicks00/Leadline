@@ -6,11 +6,11 @@ Answer each item from source code or a fork **before** coding the part it affect
 |---|---|---|---|
 | V-01 | G20 | Can the simulator go through the **real PositionManager** so the hook sees the same `sender` as a real deposit/withdrawal? | **answered + fork-confirmed 2026-11-20** — yes (`ProofFork.t.sol`, 28 tests) |
 | V-02 | G20 | How does a PositionManager-path simulation revert cleanly? | **answered + fork-confirmed 2026-11-20** — see below |
-| V-03 | B7 | Live re-simulation at gate time inside the vault: feasible, gas cost? | todo |
+| V-03 | B7 | Live re-simulation at gate time inside the vault: feasible, gas cost? | **answered 2026-11-20** (Phase 4) |
 | V-04 | G21 | Unichain Sepolia v4 addresses | **answered 2026-11-20** (code confirmed on fork) |
 | V-05 | setup | Current dependency versions and where BaseHook lives | **answered 2026-11-20** |
 | V-06 | B4 | Measuring the hook's cut exactly | todo |
-| V-07 | B7 | Fair share pricing without spot | todo |
+| V-07 | B7 | Fair share pricing without spot | **answered 2026-11-20** (Phase 4) |
 | V-08 | B4 | Native ETH + hookData handling | todo |
 | V-09 | B5 | What proxy/admin detection is reliable on-chain | **answered 2026-11-20** (Phase 2) |
 | V-10 | D13 | Real hooks to fork-test | todo |
@@ -130,3 +130,21 @@ Evidence: `src/inspector/HookInspector.sol`, `test/unit/HookInspector.t.sol` (31
 **False positives (accepted):** DELEGATECALL in trailing metadata bytes or in a self-`Multicall` (e.g. the real PositionManager is flagged: `delegatecall = true`). Any library with external functions (delegatecall-linked) flags T3.
 
 **Gas (measured):** first scan of real ~24 KB contracts on Unichain Sepolia: PoolManager 1.40M, PositionManager 1.52M; synthetic worst case (PUSH1-dense 24,576 bytes) 1.97M; all-single-byte-opcode code 0.23–0.24M via the word-level fast path. **Cached** (by codehash) re-inspection: ~9k (real) to ~68k (with full-length probe execution). Code above 24,576 bytes is not scanned and is T3.
+
+### V-07 — fair share pricing without spot (answered, Phase 4)
+**Method: shares are claims on liquidity units, settled in kind. No price is read anywhere.**
+- Deposit of `s` shares (supply `S`): for every position add `ceil(L_i·s/S)` liquidity (PositionManager INCREASE) and pay `ceil(idle·s/S)` of each idle token. The depositor pays exactly what the PoolManager charges for that liquidity at that moment, plus the idle slice.
+- Withdraw of `s`: remove `floor(L_i·s/S)` (DECREASE, the rehearsed exit path) and `floor(idle·s/S)`; the withdrawer receives what the PoolManager pays out.
+- Before any share change, every position's accrued fees are swept to idle (DECREASE 0 + TAKE), so a newcomer pays for them and a leaver gets only their slice.
+- Rounding always favours remaining holders (deposits round up, withdrawals down).
+
+**Why it defeats the Arrakis-V1 / spot-manipulation class:** the vault never converts holdings to a single value with `slot0`, so there is no price to push. Moving the price before a deposit makes the attacker pay the manipulated composition for the same liquidity units; moving it before a withdrawal gives them the manipulated composition for the same units — exactly what a plain LP faces, and the manipulation swap itself loses to all liquidity in the pool. Evidence (`test/fork/LeadlineVault.t.sol`, vault is the only LP, so manipulation is as strong as it gets):
+- `test_manipulation_depositAtMovedPrice_noProfit`: push price with an 8e18 swap, deposit (doubling supply), push back, withdraw → attacker ends **0.105e18 down**; honest holder's liquidity and idle per share not reduced.
+- `test_manipulation_withdrawAtMovedPrice_noProfit`: attacker gets 199.883e18 vs **199.999e18 for a fair withdraw**; remaining holder's liquidity per share not reduced.
+- `testFuzz_depositWithdraw_neverDilutes` (256 runs): liquidity-per-share and idle-per-share never decrease on deposit or withdraw. A mutation that rounds the idle charge down is caught by it.
+- `test_fees_go_toExistingHolders_notToNewDepositor`, `test_donation_doesNotGiftNewDepositor`, `test_deposit_withdraw_roundTrip_noValueCreated`.
+
+Rejected: TWAP/oracle (v4 has no built-in oracle; adds a manipulable or trusted dependency), deviation guards and delays (heuristic; still price-based). OZ `BaseCustomAccounting` was considered: it is single-pool and can't hold positions in other hooked pools.
+
+### V-03 — in-transaction re-rehearsal gas (answered, Phase 4)
+Feasible. Measured on the Unichain Sepolia fork (`test_enter_homePool_admitted_vaultIsT2`): one `enter` = inspector (cached scan) + rehearsal AS THE VAULT (MINT + DECREASE via `modifyLiquiditiesWithoutUnlock`, revert with report) + real MINT + settlement ≈ **3.13M gas**. The rehearsal phases are capped at `maxGasPerPhase` (2M in tests), so a hostile hook can't make `enter` cost more than ~2×cap + overhead; the call needs ~4.3M gas available or it reverts `InsufficientGas` (loud, not a false verdict). Deposits/withdrawals don't rehearse: deposit ≈ 208k, withdraw ≈ 154k gas with 2 positions.

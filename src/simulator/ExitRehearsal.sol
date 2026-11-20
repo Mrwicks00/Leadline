@@ -116,7 +116,7 @@ abstract contract ExitRehearsal {
         r.blockNumber = uint64(block.number);
         r.hookCodeHash = address(p.key.hooks).codehash;
         _run(p, path, exitPath, r);
-        r.verdict = classify(r, DEFAULT_TOLERANCE_BPS);
+        r.verdict = _classify(r, DEFAULT_TOLERANCE_BPS);
         revert Reported(r);
     }
 
@@ -135,7 +135,7 @@ abstract contract ExitRehearsal {
     }
 
     /// @notice Verdict for a report at a caller-chosen haircut tolerance (bps beyond `ROUNDING_WEI`).
-    function classify(ExitReport memory r, uint256 toleranceBps) public pure returns (Verdict) {
+    function _classify(ExitReport memory r, uint256 toleranceBps) internal pure returns (Verdict) {
         if (r.outOfGas || r.returndataTruncated) return Verdict.BLOCK_FAILED;
         if (r.addReverted) return Verdict.BLOCK_ADD;
         if (r.removeReverted) return Verdict.BLOCK_LOCK;
@@ -220,18 +220,7 @@ abstract contract ExitRehearsal {
                 maxGasPerPhase
             );
         }
-        return _boundedCall(
-            address(_pm()),
-            abi.encodeCall(
-                IPoolManager.modifyLiquidity,
-                (
-                    p.key,
-                    ModifyLiquidityParams(p.tickLower, p.tickUpper, int256(uint256(p.liquidity)), bytes32(0)),
-                    p.hookData
-                )
-            ),
-            maxGasPerPhase
-        );
+        return _directModify(p, int256(uint256(p.liquidity)));
     }
 
     function _removePhase(RehearseParams memory p, Path path, ExitPath exitPath, uint256 tokenId)
@@ -254,15 +243,21 @@ abstract contract ExitRehearsal {
                 maxGasPerPhase
             );
         }
+        return _directModify(p, -int256(uint256(p.liquidity)));
+    }
+
+    /// @dev Direct-PoolManager phase (Path.DIRECT). Virtual so a rehearser that only ever uses the PositionManager
+    /// path (the vault) can drop this code.
+    function _directModify(RehearseParams memory p, int256 liquidityDelta)
+        internal
+        virtual
+        returns (bool ok, bytes memory ret, bool trunc, uint256 gasUsed)
+    {
         return _boundedCall(
             address(_pm()),
             abi.encodeCall(
                 IPoolManager.modifyLiquidity,
-                (
-                    p.key,
-                    ModifyLiquidityParams(p.tickLower, p.tickUpper, -int256(uint256(p.liquidity)), bytes32(0)),
-                    p.hookData
-                )
+                (p.key, ModifyLiquidityParams(p.tickLower, p.tickUpper, liquidityDelta, bytes32(0)), p.hookData)
             ),
             maxGasPerPhase
         );

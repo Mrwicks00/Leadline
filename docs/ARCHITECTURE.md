@@ -85,16 +85,15 @@ Public record of the latest rehearsal + inspector tier per pool: `src/registry/V
 - **No owner, no admin.** Immutable config: simulator, inspector, `defaultMaxAge`, `toleranceBps`, `t2CapBps`. Reentrancy guard (transient).
 - Role: a **public signal and a cheap pre-check** for bots, frontends and the Revert adapter. **Not** the vault's defence: the vault re-rehearses itself. Public verdicts are subject to H2 (a hook can be honest to the simulator and charge someone else): stated as a limit.
 
-## 7. LeadlineVaultHook — the main hook [agreed]
-- Depositors deposit and get shares; the **hook owns the liquidity**.
-- A **curator rebalances within on-chain limits**.
-- **Any move into a target pool requires a Leadline PASS.** Blocked on-chain, not flagged in a dashboard.
-- `beforeAddLiquidity` / `beforeRemoveLiquidity` on the vault's own pool enforce **fair share pricing** and the safety gate for depositors. **No spot pricing** (see V-07).
-- Uses `BaseHook` and `getHookPermissions` (rubric: Execution).
-
-Curator bounds [proposed]: max share of TVL per target pool, max moves per window, slippage cap on each move, curator can't withdraw to itself, emergency exit to the vault's own pool always allowed, owner can replace curator.
-
-Gate-time re-rehearsal [**mandatory**, decided 2026-11-20]: inside `rebalance`, in the same transaction, the vault rehearses the exact move (pool, amounts, hookData, exit path) **as itself**, then does the real move only on PASS. Same sender and `msgSender()` as the real move → H2-type hooks can't single out the rehearsal (proven by task 24). Removes the stale-verdict and front-run windows (H4, rsETH). The vault only ever exits a target position through an exit path that was rehearsed and passed. V-03 measures gas.
+## 7. LeadlineVaultHook — the main hook [implemented, Phase 4]
+`src/vault/LeadlineVaultHook.sol` (BaseHook + ExitRehearsal + Ownable), share token `src/vault/LeadlineShares.sol`.
+- **One pair per vault.** All positions are PositionManager NFTs **owned by the hook contract**; idle funds sit in the hook.
+- **Its own pool(s):** the vault is the hook of its home pool(s) for the pair. Permissions: `beforeInitialize` (pair must match), `beforeAddLiquidity` / `beforeRemoveLiquidity` (only if `sender == PositionManager` and `PositionManager.msgSender() == vault`): outside LPs can't add. The home pool is entered like any other target and passes the same gate (the vault is T2 by its own inspector: it has an owner; haircut 0).
+- **Depositors** (`deposit`, `withdraw`): shares = claims on liquidity units, in kind, no spot (V-07). First deposit goes idle and mints `INITIAL_SHARES`. Fees are swept to idle before every share change. Native ETH supported (excess refunded). Fair share pricing therefore lives in `deposit`/`withdraw`; the hook callbacks enforce that nobody else can touch the vault's pools.
+- **Curator** (`enter`): gate, all in the same transaction: pair, `MAX_POSITIONS` (4), rate limit (`minBlocksBetweenEntries`) → `inspector.inspectAndCache` → **rehearsal as the vault** of exactly this MINT and its DECREASE exit (`_rehearse` inherited from ExitRehearsal: same sender, same `msgSender()`, same tokenId, same hookData, same amounts) → verdict at `toleranceBps` must be PASS, else `ExitUnsafe(verdict)`; tier T3 never, T2 only within `t2CapBps`, else `TierNotAdmitted(tier)` → real MINT with cost bounded by rehearsal + `slippageBps` → per-target book exposure ≤ `maxPositionBps` of book TVL (book = entry cost, never spot).
+- **Exits** (`exit`, curator or owner, never rate limited): DECREASE (the rehearsed path) to zero, then BURN of the now-empty NFT (BURN with zero liquidity never calls the hook). Depositor withdrawals also use DECREASE. So every exit the vault ever performs is the path that was rehearsed and passed.
+- **Curator powers:** only mint into vault-owned positions and exit them back to idle. No arbitrary calls, no transfer to any address except a withdrawing depositor's receiver. Owner can replace the curator.
+- **Size:** compiled with via_ir (compilation restriction) to fit EIP-170: 23.7 KB.
 
 ## 8. RevertFeeQuoterAdapter [agreed]
 - Implements `IPositionFeeQuoter.quoteProtocolFees` (`view`) from the stored report: the hook's fee cut on fees.

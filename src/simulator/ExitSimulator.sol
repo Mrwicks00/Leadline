@@ -84,6 +84,11 @@ contract ExitSimulator is ExitRehearsal, IUnlockCallback {
         burn = _rehearse(p, Path.POSITION_MANAGER, ExitPath.BURN);
     }
 
+    /// @notice Verdict for a report at a caller-chosen haircut tolerance (bps beyond `ROUNDING_WEI`).
+    function classify(ExitReport memory r, uint256 toleranceBps) external pure returns (Verdict) {
+        return _classify(r, toleranceBps);
+    }
+
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         if (msg.sender != address(poolManager)) revert OnlyPoolManager();
         if (!_isRehearsing()) revert NotSimulating();

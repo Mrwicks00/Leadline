@@ -50,3 +50,12 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - Gas: first record ≈ 1.23M (incl. one-time scan), griefer ≈ 6.9M.
 - Not changed: Phase 2 scanner kept as is (owner didn't ask to simplify).
 - Next: Phase 4 (curator vault hook, task 7, V-07, V-03) when the owner says go. Note Phase 4 is the largest phase; first answer V-07 and V-03 and expect a design STOP-worthy choice for share pricing.
+
+## Session 1f — 2026-11-20 (Phase 4: curator vault hook, task 7, V-03, V-07)
+- Shipped: `src/simulator/ExitRehearsal.sol` (shared engine; ExitSimulator now thin), `src/vault/LeadlineVaultHook.sol`, `src/vault/LeadlineShares.sol`; `test/fork/LeadlineVault.t.sol` (25 fork tests incl. 1 fuzz). Foundry via_ir restriction for the vault.
+- Tests: `forge test` = 125 passed, 0 failed. Mutation checks: forcing the gate's verdict to PASS fails 5 vault tests; rounding the idle charge down fails the dilution fuzz.
+- Gate results (all real moves on the fork): home pool and Normal admitted (book = actual cost; rehearsal state rolled back); ExitFee → `ExitUnsafe(BLOCK_FEE)`; ExitLock → `ExitUnsafe(BLOCK_LOCK)`; honest H5 proxy → `TierNotAdmitted(T3)` though its rehearsal passes; gas griefer → `ExitUnsafe(BLOCK_FAILED)`; uninitialised → `BLOCK_ADD`; H4 time bomb admitted before, blocked on the next entry after the trigger; burn-only lock admitted and exits cleanly (DECREASE then empty BURN). Access, pair, cap, rate limit, max positions, curator replacement, owner emergency exit all tested.
+- Pricing (V-07): manipulation before deposit → attacker −0.105e18; before withdraw → attacker 199.88 vs 200.00 fair; no dilution (fuzz); fees and donations don't gift newcomers; native-ETH vault end to end.
+- V-03: `enter` ≈ 3.13M gas; deposit ≈ 208k, withdraw ≈ 154k (2 positions).
+- Learned: single contract was 31 KB → share token split out + via_ir for the vault only. In-tx rehearsal can't emulate time between add and remove (new limit). Fixed during the phase: deposit into an emptied position, zero-payment mint, two test bugs (prank consumed by an argument call, under-funded native deposit).
+- Next: Phase 5 (Revert adapter, task 8) when the owner says go.
