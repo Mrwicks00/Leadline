@@ -12,7 +12,7 @@ Answer each item from source code or a fork **before** coding the part it affect
 | V-06 | B4 | Measuring the hook's cut exactly | todo |
 | V-07 | B7 | Fair share pricing without spot | todo |
 | V-08 | B4 | Native ETH + hookData handling | todo |
-| V-09 | B5 | What proxy/admin detection is reliable on-chain | todo |
+| V-09 | B5 | What proxy/admin detection is reliable on-chain | **answered 2026-11-20** (Phase 2) |
 | V-10 | D13 | Real hooks to fork-test | todo |
 | G22 | B8 | Revert `IPositionFeeQuoter` semantics | **done** |
 
@@ -108,3 +108,25 @@ Evidence (v4-periphery @ c6e4754d, v4-core @ 59d3ecf5):
 
 ### Fork confirmation (Task 3, 2026-11-20)
 Real Unichain Sepolia PoolManager + PositionManager. Rehearsal via unlock + `modifyLiquiditiesWithoutUnlock` runs, measures, reverts, and leaves identical pool liquidity/price, ERC20 + ETH balances (simulator/hook/PoolManager), ERC6909 claims, hook storage, and PositionManager `nextTokenId` (`_snapshot` assertion on every rehearsal). Native ETH pool works with no msg.value. Fee measured 500 bps for a 500 bps hook; real round trip matches rehearsal within 1 wei. Partial V-06 data: add/remove at the same price round-trip to a 1 wei haircut; `priceMoved` flag implemented via slot0 before/after. V-08: native ETH confirmed; hookData forwarded verbatim, dependence visible by running empty vs supplied.
+
+### V-09 — what the on-chain inspector can and can't detect (answered, Phase 2)
+Evidence: `src/inspector/HookInspector.sol`, `test/unit/HookInspector.t.sol` (31 tests incl. 3 fuzz with a differential reference walk), `test/fork/HookInspectorFork.t.sol`.
+
+**Detectable on-chain, exact:**
+- Permission flags (low 14 address bits).
+- DELEGATECALL (0xf4) and CALLCODE (0xf2) reachable as opcodes. The walk mirrors the EVM's JUMPDEST analysis (skip PUSH1..PUSH32 immediates). Execution can only start at 0 or at a JUMPDEST from that same walk, and decoding from any valid boundary stays aligned, so **no executable DELEGATECALL can hide from it**. Catches every delegatecall proxy (EIP-1967, transparent, UUPS, beacon proxies, EIP-1167 clones, Diamonds).
+- EIP-1967 implementation/admin/beacon slot constants (and legacy zeppelinos slot) used as PUSH32 immediates.
+- EIP-1167 prefix `363d3d373d3d3d363d`; EIP-7702 delegation designator (`0xef0100 || address`, 23 bytes; re-delegatable = mutable).
+- `extcodehash`, code size.
+
+**Heuristic (labelled as such):** `owner()` returning a non-zero address; ERC-165 `supportsInterface(IAccessControl)`. Probes: 30k gas each, accept exactly 32 bytes back. A hostile hook can hide (no getter, custom role names) or fake them.
+
+**Not detectable on-chain (stated limits):**
+- Another contract's storage (no opcode reads it): the EIP-1967 slot *value*, current implementation, admin.
+- Mutability without delegatecall: logic that CALLs a configurable external contract, or storage-driven parameters (fees, pauses, allowlists) behind non-standard admin functions.
+- Slot constants computed at runtime instead of pushed (the DELEGATECALL rule still catches the proxy).
+- Metamorphic redeploy (SELFDESTRUCT + CREATE2) is dead post-Cancun (EIP-6780): code at an address can't change except via EIP-7702 delegation, which is detected.
+
+**False positives (accepted):** DELEGATECALL in trailing metadata bytes or in a self-`Multicall` (e.g. the real PositionManager is flagged: `delegatecall = true`). Any library with external functions (delegatecall-linked) flags T3.
+
+**Gas (measured):** first scan of real ~24 KB contracts on Unichain Sepolia: PoolManager 1.40M, PositionManager 1.52M; synthetic worst case (PUSH1-dense 24,576 bytes) 1.97M; all-single-byte-opcode code 0.23–0.24M via the word-level fast path. **Cached** (by codehash) re-inspection: ~9k (real) to ~68k (with full-length probe execution). Code above 24,576 bytes is not scanned and is T3.

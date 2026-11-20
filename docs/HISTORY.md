@@ -34,3 +34,11 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - Task 23 result: burn-only lock hook → decrease rehearsal PASS, burn rehearsal BLOCK_LOCK with `BurnLocked` selector; real burn reverts, real decrease works. ExitFee burn matches a real burn within 1 wei; burn exit works on native-ETH pools and under gas griefing.
 - Learned: prototype had a latent bug in decoding the report (see DECISIONS).
 - Next: Phase 2 (hook inspector, task 5) when the owner says go.
+
+## Session 1d — 2026-11-20 (Phase 2: hook inspector, task 5, V-09)
+- Shipped: `src/types/Inspection.sol`, `src/inspector/HookInspector.sol` (flags, opcode-walk bytecode scan, EIP-1967/1167/7702 detection, heuristic admin probes, tiers, `admits` gate rule, codehash cache); mocks `OwnedPausableHook`, `AccessControlledHook`, `ProbeGriefer`; 31 unit tests + 1 fork test.
+- Tests: `forge test` = 74 passed, 0 failed (37 Section A/Phase 1 fork, 1 inspector fork, 31 inspector unit, 5 classify unit).
+- Results: H5 proxy → T3 (DELEGATECALL + EIP-1967 slot), `admits` false at zero haircut; Normal/ExitLock/BurnOnlyLock → T1; ExitFee → T2; owned/AccessControl hooks → T2; renounced owner → T1; clone/7702/CALLCODE/beacon → T3.
+- Gas: real PoolManager 1.40M / PositionManager 1.52M first scan, ~9k cached; synthetic worst 1.97M. First implementation cost 4.5M — a mask bug sent most bytes to the slow path; fixed and covered by differential fuzz.
+- Learned: on-chain inspection can't see storage; real PositionManager is flagged (self-Multicall delegatecall) — accepted false positive. PoolManager reports an owner (protocol-fee owner).
+- Next: Phase 3 (verdict registry, task 6) when the owner says go.

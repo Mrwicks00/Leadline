@@ -62,8 +62,9 @@ Robustness [agreed in principle]: bounded gas per call into the hook, bounded re
 On-chain read of the hook:
 - permission flags from the address bits (`Hooks.Permissions`), including `afterRemoveLiquidityReturnDelta`, `afterAddLiquidityReturnDelta`, `beforeRemoveLiquidity`, `afterRemoveLiquidity`
 - upgradeable detection [decided 2026-11-20]: **on-chain bytecode scan** of the hook (`extcodecopy`): EIP-1967 impl/admin/beacon slot constants, EIP-1167 minimal-proxy prefix, `DELEGATECALL` (0xf4) opcode (walk opcodes, skip PUSH data). Any hit = upgradeable → T3. False positives are accepted. `extcodehash` and the impl slot **can't** detect an upgrade (H5 proved it).
-- admin powers (owner(), Ownable/AccessControl probes, known setter selectors) [proposed: best-effort, labeled as heuristic]
+- admin powers [implemented, heuristic]: `owner()` non-zero, ERC-165 `supportsInterface(IAccessControl)`; 30k gas per probe, exactly 32 bytes accepted.
 - outputs a risk tier
+- [implemented] API: `inspect(hook) view → Inspection`, `inspectAndCache(hook)` (stores the bytecode scan keyed by `codehash`; later inspections of that code cost one SLOAD + probes), `tierOf(Inspection)`, `admits(tier, haircutBps, capBps)`. Code > 24,576 bytes or no code at a non-zero hook → T3. Types in `src/types/Inspection.sol`.
 
 Tiers [proposed]:
 | Tier | Meaning | Gate |
