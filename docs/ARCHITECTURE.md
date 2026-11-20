@@ -74,14 +74,16 @@ Tiers [proposed]:
 | T2 | Return-delta flags or admin powers, immutable code | PASS only if sim haircut ≤ cap |
 | T3 | Bytecode scan hit (proxy / delegatecall) or unknown | BLOCK by default (curator can't override); flagged, not trusted |
 
-## 6. VerdictRegistry [agreed]
-Stores the latest report per pool + block number so other contracts read it cheaply.
-- `record(PoolKey, params)` runs the simulator + inspector and stores the verdict (permissionless) [proposed]
-- `latest(PoolId) → (Verdict, ExitReport, tier)`
-- Verdict: `PASS` / `BLOCK_FEE` / `BLOCK_LOCK` / `BLOCK_RISK` / `UNVERIFIED`
-- **Freshness** [decided 2026-11-20]: valid only while `block.number − blockNumber ≤ maxAge`; older = `UNVERIFIED`. No codehash/impl re-check (can't see proxy upgrades).
-- Role: a **public signal and a cheap pre-check** for bots, frontends and the Revert adapter. It is **not** the vault's defence; the vault re-rehearses itself. Public verdicts are subject to H2 (a hook can be honest to the registry's rehearsal and charge someone else): stated as a limit.
-- Verdict also includes `BLOCK_FAILED` (gas exhaustion / returndata bomb).
+## 6. VerdictRegistry [implemented, Phase 3]
+Public record of the latest rehearsal + inspector tier per pool: `src/registry/VerdictRegistry.sol`, types in `src/types/Record.sol`.
+- **Write (permissionless):** `recordCanonical(PoolKey)` or `record(RehearseParams)`. Each runs `ExitSimulator.rehearseBoth` (decrease + burn) and `HookInspector.inspectAndCache`, combines them, stores a compact 3-slot `StoredVerdict`, and emits `Recorded` plus `ReportsPublished` (the two full `ExitReport`s, for indexers and the frontend).
+- **Keyed by (poolId, paramsHash)**, so recording with friendlier amounts or hookData cannot overwrite the canonical verdict (poisoning). `latest(poolId)` reads the **canonical** record: full usable tick range, empty hookData, `CANONICAL_LIQUIDITY = 1e18`. `verdictOf(poolId, paramsHash, maxAge)` reads any other.
+- **Read:** `latest(poolId) → (RegistryVerdict, StoredVerdict)`; `latest(poolId, maxAge)` lets the caller pick the freshness window.
+- **RegistryVerdict:** `UNVERIFIED` (never recorded, or older than `maxAge`), `PASS`, `BLOCK_FEE`, `BLOCK_LOCK`, `BLOCK_ADD`, `BLOCK_RISK`, `BLOCK_FAILED`.
+- **Combining rule (`combine`):** worst rehearsal verdict across the two exits (severity BLOCK_ADD > BLOCK_FAILED > BLOCK_LOCK > BLOCK_FEE); if both PASS but `inspector.admits(tier, haircutBps, t2CapBps)` is false → `BLOCK_RISK` (T3, or T2 over the cap).
+- **Freshness** [decided 2026-11-20]: valid only while `block.number − blockNumber ≤ maxAge`. No codehash/impl re-check (can't see proxy upgrades); upgrades are caught by the inspector's bytecode scan at record time. Within `maxAge` a stale PASS is still served (H4): consumers needing certainty re-rehearse (the vault does).
+- **No owner, no admin.** Immutable config: simulator, inspector, `defaultMaxAge`, `toleranceBps`, `t2CapBps`. Reentrancy guard (transient).
+- Role: a **public signal and a cheap pre-check** for bots, frontends and the Revert adapter. **Not** the vault's defence: the vault re-rehearses itself. Public verdicts are subject to H2 (a hook can be honest to the simulator and charge someone else): stated as a limit.
 
 ## 7. LeadlineVaultHook — the main hook [agreed]
 - Depositors deposit and get shares; the **hook owns the liquidity**.

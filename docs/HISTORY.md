@@ -42,3 +42,11 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - Gas: real PoolManager 1.40M / PositionManager 1.52M first scan, ~9k cached; synthetic worst 1.97M. First implementation cost 4.5M — a mask bug sent most bytes to the slow path; fixed and covered by differential fuzz.
 - Learned: on-chain inspection can't see storage; real PositionManager is flagged (self-Multicall delegatecall) — accepted false positive. PoolManager reports an owner (protocol-fee owner).
 - Next: Phase 3 (verdict registry, task 6) when the owner says go.
+
+## Session 1e — 2026-11-20 (Phase 3: verdict registry, task 6)
+- Shipped: `src/types/Record.sol`, `src/registry/VerdictRegistry.sol`; `test/fork/ForkBase.sol`, `test/fork/VerdictRegistryFork.t.sol` (18 fork tests), `test/unit/VerdictRegistryCombine.t.sol` (8 unit incl. 1 fuzz).
+- Tests: `forge test` = 100 passed, 0 failed. A mutation check (forcing every verdict to PASS) made 10 registry tests fail, so the tests do pin the verdict logic.
+- Results: Normal → PASS/T1; no-hook pool → PASS/T0; ExitFee → BLOCK_FEE/T2 (~500 bps); ExitLock and burn-only lock → BLOCK_LOCK (burn-only shows decrease PASS, burn BLOCK_LOCK); honest H5 proxy → BLOCK_RISK/T3, then BLOCK_FEE after upgrade + re-record; uninitialised pool → BLOCK_ADD; native-ETH pools; tick spacings 1/10/60/200; stale → UNVERIFIED (fresh at exactly maxAge); H4 time bomb flips after re-record (old PASS still served inside maxAge — the stated limit); poisoning attempt via custom hookData does not touch the canonical verdict; H6 → BLOCK_FAILED and registry still works; H7 re-entry into the registry is blocked; under-supplied gas reverts loudly.
+- Gas: first record ≈ 1.23M (incl. one-time scan), griefer ≈ 6.9M.
+- Not changed: Phase 2 scanner kept as is (owner didn't ask to simplify).
+- Next: Phase 4 (curator vault hook, task 7, V-07, V-03) when the owner says go. Note Phase 4 is the largest phase; first answer V-07 and V-03 and expect a design STOP-worthy choice for share pricing.
