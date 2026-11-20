@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
+import {ExitRehearsal} from "../../src/simulator/ExitRehearsal.sol";
 import {Test, console2} from "forge-std/Test.sol";
 import {ERC20} from "solmate/src/tokens/ERC20.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -18,7 +19,7 @@ import {HookMiner} from "@uniswap/v4-periphery/test/shared/HookMiner.sol";
 import {IAllowanceTransfer} from "permit2/src/interfaces/IAllowanceTransfer.sol";
 
 import {ExitSimulator as Sim} from "../../src/simulator/ExitSimulator.sol";
-import {ExitReport, Verdict, Path, ExitPath} from "../../src/types/ExitReport.sol";
+import {ExitReport, Verdict, Path, ExitPath, RehearseParams} from "../../src/types/ExitReport.sol";
 import {NormalHook} from "../mocks/hooks/NormalHook.sol";
 import {ExitFeeHook} from "../mocks/hooks/ExitFeeHook.sol";
 import {ExitLockHook} from "../mocks/hooks/ExitLockHook.sol";
@@ -107,8 +108,8 @@ contract ProofForkTest is Test {
         _realMint(k, native ? 2 * LIQ : LIQ);
     }
 
-    function _p(PoolKey memory k, bytes memory hookData) internal pure returns (Sim.RehearseParams memory) {
-        return Sim.RehearseParams({key: k, tickLower: TL, tickUpper: TU, liquidity: LIQ, hookData: hookData});
+    function _p(PoolKey memory k, bytes memory hookData) internal pure returns (RehearseParams memory) {
+        return RehearseParams({key: k, tickLower: TL, tickUpper: TU, liquidity: LIQ, hookData: hookData});
     }
 
     function _realMint(PoolKey memory k, uint128 liq) internal returns (uint256 tokenId) {
@@ -600,8 +601,8 @@ contract ProofForkTest is Test {
 
     function test_burn_directPathUnsupported() public {
         PoolKey memory k = _pool(_normal(), false);
-        Sim.RehearseParams memory p = _p(k, "");
-        vm.expectRevert(Sim.BurnNeedsPositionManager.selector);
+        RehearseParams memory p = _p(k, "");
+        vm.expectRevert(ExitRehearsal.BurnNeedsPositionManager.selector);
         sim.rehearse(p, Path.DIRECT, ExitPath.BURN);
     }
 
@@ -630,15 +631,15 @@ contract ProofForkTest is Test {
     // ================================================================ misc robustness
     function test_revert_zeroLiquidity() public {
         PoolKey memory k = _pool(_normal(), false);
-        Sim.RehearseParams memory p = _p(k, "");
+        RehearseParams memory p = _p(k, "");
         p.liquidity = 0;
-        vm.expectRevert(Sim.ZeroLiquidity.selector);
+        vm.expectRevert(ExitRehearsal.ZeroLiquidity.selector);
         sim.rehearse(p, Path.POSITION_MANAGER, ExitPath.DECREASE);
     }
 
     function test_revert_insufficientGasIsLoudNotFalseBlock() public {
         PoolKey memory k = _pool(_normal(), false);
-        Sim.RehearseParams memory p = _p(k, "");
+        RehearseParams memory p = _p(k, "");
         vm.expectRevert();
         sim.rehearse{gas: 2_000_000}(p, Path.POSITION_MANAGER, ExitPath.DECREASE);
     }

@@ -20,7 +20,7 @@ Order of work: `docs/BUILD_ORDER.md`.
 | 23 | Burn-exit rehearsal: rehearse both DECREASE_LIQUIDITY and BURN_POSITION exits; report both | done | Added 2026-11-20. Burn path burns NFT before modifyLiquidity (PositionManager.sol:431 vs :444) |
 | 5 | Hook inspector (flags, upgradeable/proxy, admin powers, risk tier) | done | Upgrade detection = on-chain bytecode scan → BLOCK by default (DECISIONS 2026-11-20). V-09 |
 | 6 | Verdict registry (latest report per pool + block) | done | maxAge freshness; stored verdicts are a public signal, not the vault's only defence |
-| 7 | Curator vault hook (shares, hook-owned liquidity, bounded curator, Leadline-gated moves, fair share pricing) | todo | No spot pricing (V-07). **Re-rehearse as itself right before every move (mandatory)** (V-03). Exit only via the rehearsed exit path |
+| 7 | Curator vault hook (shares, hook-owned liquidity, bounded curator, Leadline-gated moves, fair share pricing) | doing | No spot pricing (V-07). **Re-rehearse as itself right before every move (mandatory)** (V-03). Exit only via the rehearsed exit path |
 | 8 | Revert adapter (IPositionFeeQuoter, fees only) | todo | Own interface file; Revert is BUSL |
 
 ## C. Off-chain

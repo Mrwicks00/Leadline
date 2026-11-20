@@ -14,7 +14,7 @@ import {ForkBase} from "./ForkBase.sol";
 import {VerdictRegistry} from "../../src/registry/VerdictRegistry.sol";
 import {ExitSimulator} from "../../src/simulator/ExitSimulator.sol";
 import {HookInspector} from "../../src/inspector/HookInspector.sol";
-import {ExitReport, Verdict} from "../../src/types/ExitReport.sol";
+import {ExitReport, Verdict, RehearseParams} from "../../src/types/ExitReport.sol";
 import {Tier} from "../../src/types/Inspection.sol";
 import {RegistryVerdict, StoredVerdict} from "../../src/types/Record.sol";
 
@@ -202,7 +202,7 @@ contract VerdictRegistryForkTest is ForkBase {
         assertEq(uint256(reg.recordCanonical(k)), uint256(RegistryVerdict.BLOCK_FEE));
 
         // an attacker records with friendly hookData: honest hook behaviour => PASS, stored under ITS OWN hash
-        ExitSimulator.RehearseParams memory p = reg.canonicalParams(k);
+        RehearseParams memory p = reg.canonicalParams(k);
         p.hookData = hex"01";
         vm.prank(alice);
         assertEq(uint256(reg.record(p)), uint256(RegistryVerdict.PASS));

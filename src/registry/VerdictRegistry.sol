@@ -7,7 +7,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
 import {ExitSimulator} from "../simulator/ExitSimulator.sol";
 import {HookInspector} from "../inspector/HookInspector.sol";
-import {ExitReport, Verdict} from "../types/ExitReport.sol";
+import {ExitReport, Verdict, RehearseParams} from "../types/ExitReport.sol";
 import {Inspection, Tier} from "../types/Inspection.sol";
 import {RegistryVerdict, StoredVerdict} from "../types/Record.sol";
 
@@ -99,11 +99,11 @@ contract VerdictRegistry {
 
     /// @notice Record a rehearsal with caller-chosen parameters. Stored under its own `paramsHash`; becomes the
     /// canonical record only if the parameters equal `canonicalParams(key)`.
-    function record(ExitSimulator.RehearseParams calldata p) external nonReentrant returns (RegistryVerdict) {
+    function record(RehearseParams calldata p) external nonReentrant returns (RegistryVerdict) {
         return _record(p);
     }
 
-    function _record(ExitSimulator.RehearseParams memory p) private returns (RegistryVerdict v) {
+    function _record(RehearseParams memory p) private returns (RegistryVerdict v) {
         (ExitReport memory dec, ExitReport memory burn) = simulator.rehearseBoth(p);
         Verdict dv = simulator.classify(dec, toleranceBps);
         Verdict bv = simulator.classify(burn, toleranceBps);
@@ -181,7 +181,7 @@ contract VerdictRegistry {
     }
 
     /// @notice The canonical rehearsal: full usable range for the pool's tick spacing, empty hookData.
-    function canonicalParams(PoolKey memory key) public pure returns (ExitSimulator.RehearseParams memory p) {
+    function canonicalParams(PoolKey memory key) public pure returns (RehearseParams memory p) {
         p.key = key;
         p.tickLower = TickMath.minUsableTick(key.tickSpacing);
         p.tickUpper = TickMath.maxUsableTick(key.tickSpacing);
@@ -189,7 +189,7 @@ contract VerdictRegistry {
     }
 
     /// @notice Identifies the rehearsal parameters (not the pool: records are already per pool).
-    function paramsHash(ExitSimulator.RehearseParams memory p) public pure returns (bytes32) {
+    function paramsHash(RehearseParams memory p) public pure returns (bytes32) {
         return keccak256(abi.encode(p.tickLower, p.tickUpper, p.liquidity, keccak256(p.hookData)));
     }
 }

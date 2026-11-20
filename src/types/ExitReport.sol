@@ -2,6 +2,7 @@
 pragma solidity ^0.8.26;
 
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 /// @notice Which route the rehearsal took into the PoolManager.
 enum Path {
@@ -52,4 +53,14 @@ struct ExitReport {
     uint256 tokenId; // PositionManager path only
     uint64 blockNumber;
     bytes32 hookCodeHash;
+}
+
+/// @notice What to rehearse: a deposit of `liquidity` over [tickLower, tickUpper) on `key`, with `hookData`
+/// forwarded on both the add and the remove.
+struct RehearseParams {
+    PoolKey key;
+    int24 tickLower;
+    int24 tickUpper;
+    uint128 liquidity;
+    bytes hookData;
 }

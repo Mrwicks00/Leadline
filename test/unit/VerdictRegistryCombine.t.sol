@@ -13,7 +13,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {VerdictRegistry} from "../../src/registry/VerdictRegistry.sol";
 import {ExitSimulator} from "../../src/simulator/ExitSimulator.sol";
 import {HookInspector} from "../../src/inspector/HookInspector.sol";
-import {Verdict} from "../../src/types/ExitReport.sol";
+import {Verdict, RehearseParams} from "../../src/types/ExitReport.sol";
 import {RegistryVerdict} from "../../src/types/Record.sol";
 
 /// @notice Pure registry logic; no fork.
@@ -72,7 +72,7 @@ contract VerdictRegistryCombineTest is Test {
         for (uint256 i; i < 4; i++) {
             int24 spacing = i == 0 ? int24(1) : i == 1 ? int24(10) : i == 2 ? int24(60) : int24(200);
             PoolKey memory k = PoolKey(Currency.wrap(address(1)), Currency.wrap(address(2)), 3000, spacing, IHooks(address(0)));
-            ExitSimulator.RehearseParams memory p = reg.canonicalParams(k);
+            RehearseParams memory p = reg.canonicalParams(k);
             assertEq(p.tickLower, TickMath.minUsableTick(spacing));
             assertEq(p.tickUpper, TickMath.maxUsableTick(spacing));
             assertEq(p.tickLower % spacing, 0);
@@ -84,8 +84,8 @@ contract VerdictRegistryCombineTest is Test {
 
     function test_paramsHash_distinguishesHookDataAndAmounts() public view {
         PoolKey memory k = PoolKey(Currency.wrap(address(1)), Currency.wrap(address(2)), 3000, 60, IHooks(address(0)));
-        ExitSimulator.RehearseParams memory a = reg.canonicalParams(k);
-        ExitSimulator.RehearseParams memory b = reg.canonicalParams(k);
+        RehearseParams memory a = reg.canonicalParams(k);
+        RehearseParams memory b = reg.canonicalParams(k);
         assertEq(reg.paramsHash(a), reg.paramsHash(b));
         b.hookData = hex"01";
         assertTrue(reg.paramsHash(a) != reg.paramsHash(b));
