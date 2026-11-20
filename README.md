@@ -7,7 +7,7 @@ A curated liquidity hook whose curator can't move depositor money into a pool it
 Before liquidity moves into a hooked Uniswap v4 pool, Leadline rehearses the deposit and withdrawal (then reverts) and reports what actually comes back: amount returned, the hook's cut, and whether removal can revert.
 
 ## Status
-- Section A (proof) passed. Phase 1: `ExitSimulator` rehearses deposit + decrease/burn exits. Phase 2: `HookInspector` tiers hooks (opcode-level upgrade scan). Phase 3: `VerdictRegistry` publishes per-pool verdicts. Phase 4: `LeadlineVaultHook` — curator moves gated by an in-transaction rehearsal as the vault; spot-free shares. 125 tests green (81 on a Unichain Sepolia fork). See `docs/HISTORY.md`.
+- Section A (proof) passed. Phase 1: `ExitSimulator` rehearses deposit + decrease/burn exits. Phase 2: `HookInspector` tiers hooks (opcode-level upgrade scan). Phase 3: `VerdictRegistry` publishes per-pool verdicts. Phase 4: `LeadlineVaultHook` — curator moves gated by an in-transaction rehearsal as the vault; spot-free shares. Phase 5: `RevertFeeQuoterAdapter` (fees only, fail closed). 142 tests green (98 on a pinned Unichain Sepolia fork). See `docs/HISTORY.md`.
 - Build list: `TASKS.md`. Order of work: `docs/BUILD_ORDER.md`.
 
 ## Docs

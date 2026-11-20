@@ -32,8 +32,15 @@ abstract contract ForkBase is Test {
     ERC20 tokenA;
     ERC20 tokenB;
 
+    /// @dev Fork block. Pinned (VERIFY V-04 block) so runs are deterministic and Foundry caches RPC state; set env
+    /// FORK_BLOCK=0 to fork the latest block instead.
+    uint256 internal constant DEFAULT_FORK_BLOCK = 68_304_454;
+
     function _forkSetUp() internal {
-        vm.createSelectFork(vm.envOr("UNICHAIN_SEPOLIA_RPC", string("https://sepolia.unichain.org")));
+        uint256 blockNo = vm.envOr("FORK_BLOCK", DEFAULT_FORK_BLOCK);
+        string memory rpc = vm.envOr("UNICHAIN_SEPOLIA_RPC", string("https://sepolia.unichain.org"));
+        if (blockNo == 0) vm.createSelectFork(rpc);
+        else vm.createSelectFork(rpc, blockNo);
         assertEq(block.chainid, 1301, "not Unichain Sepolia");
         ForkToken a = new ForkToken("A");
         ForkToken b = new ForkToken("B");

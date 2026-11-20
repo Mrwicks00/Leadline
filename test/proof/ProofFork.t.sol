@@ -64,7 +64,10 @@ contract ProofForkTest is Test {
     receive() external payable {}
 
     function setUp() public {
-        vm.createSelectFork(vm.envOr("UNICHAIN_SEPOLIA_RPC", string("https://sepolia.unichain.org")));
+        uint256 blockNo = vm.envOr("FORK_BLOCK", uint256(68_304_454)); // pinned: deterministic, RPC-cacheable
+        string memory rpc = vm.envOr("UNICHAIN_SEPOLIA_RPC", string("https://sepolia.unichain.org"));
+        if (blockNo == 0) vm.createSelectFork(rpc);
+        else vm.createSelectFork(rpc, blockNo);
         assertEq(block.chainid, 1301, "not Unichain Sepolia");
         sim = new Sim(PM, POSM, 3_000_000);
         MockToken a = new MockToken("A");

@@ -95,10 +95,13 @@ Public record of the latest rehearsal + inspector tier per pool: `src/registry/V
 - **Curator powers:** only mint into vault-owned positions and exit them back to idle. No arbitrary calls, no transfer to any address except a withdrawing depositor's receiver. Owner can replace the curator.
 - **Size:** compiled with via_ir (compilation restriction) to fit EIP-170: 23.7 KB.
 
-## 8. RevertFeeQuoterAdapter [agreed]
-- Implements `IPositionFeeQuoter.quoteProtocolFees` (`view`) from the stored report: the hook's fee cut on fees.
-- **Fees only.** Can't express a lock or principal haircut. For a lock/BLOCK verdict [proposed]: revert, and document that this would also break valuation of positions already admitted.
-- Own interface file. Revert is BUSL.
+## 8. RevertFeeQuoterAdapter [implemented, Phase 5]
+`src/adapters/RevertFeeQuoterAdapter.sol`, interface `src/interfaces/IPositionFeeQuoter.sol` (our own file, written from the public signature only; Revert is BUSL, nothing copied).
+- `quoteProtocolFees(tokenId, grossFees0, grossFees1) view → (owed0, owed1)`. Resolves the pool from the tokenId via `PositionManager.getPoolAndPositionInfo`, reads `registry.latest(poolId)`.
+- **Fresh PASS:** `owed = ceil(gross × haircutBps / 10_000)` per token, using the worst haircut measured in the stored rehearsal (usually 0; at most the registry's tolerance). Rounds toward more fees owed (conservative for valuation). Assumes the hook's cut applies proportionally to fees: a stated limit.
+- **Anything else reverts (fail closed):** `Blocked(poolId, verdict)` for BLOCK_FEE / BLOCK_LOCK / BLOCK_ADD / BLOCK_RISK / BLOCK_FAILED; `Unverified(poolId)` for never recorded or stale; `UnknownPosition(tokenId)` for a tokenId that was never minted or is burnt. A fee number can't express a lock or principal haircut, so we never return one that looks safe.
+- **Registering:** a lender that wants an explicit trusted quoter per hook registers this one contract for each hook address; it resolves the pool itself.
+- **Consequence (THREAT_MODEL):** if a hook later turns BLOCK or the verdict goes stale, the lender's valuation of already-admitted positions reverts until someone calls `registry.recordCanonical(key)` (permissionless). That is the intended fail-closed behaviour, but it is also a way a hook can make a lender's valuation revert (by turning hostile).
 
 ## Off-chain
 - **9. Curator bot** (TypeScript/viem): watches target pools, asks for verdicts, calls `rebalance`. Demo driver.

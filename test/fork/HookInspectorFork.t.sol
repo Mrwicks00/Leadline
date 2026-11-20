@@ -8,7 +8,10 @@ import {Inspection} from "../../src/types/Inspection.sol";
 /// @notice Scan cost on real, near-limit contracts deployed on Unichain Sepolia.
 contract HookInspectorForkTest is Test {
     function test_scanGas_realLargeContracts() public {
-        vm.createSelectFork(vm.envOr("UNICHAIN_SEPOLIA_RPC", string("https://sepolia.unichain.org")));
+        uint256 blockNo = vm.envOr("FORK_BLOCK", uint256(68_304_454));
+        string memory rpc = vm.envOr("UNICHAIN_SEPOLIA_RPC", string("https://sepolia.unichain.org"));
+        if (blockNo == 0) vm.createSelectFork(rpc);
+        else vm.createSelectFork(rpc, blockNo);
         HookInspector insp = new HookInspector();
         address[2] memory targets =
             [0x00B036B58a818B1BC34d502D3fE730Db729e62AC, 0xf969Aee60879C54bAAed9F3eD26147Db216Fd664];

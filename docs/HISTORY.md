@@ -59,3 +59,10 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - V-03: `enter` ≈ 3.13M gas; deposit ≈ 208k, withdraw ≈ 154k (2 positions).
 - Learned: single contract was 31 KB → share token split out + via_ir for the vault only. In-tx rehearsal can't emulate time between add and remove (new limit). Fixed during the phase: deposit into an emptied position, zero-payment mint, two test bugs (prank consumed by an argument call, under-funded native deposit).
 - Next: Phase 5 (Revert adapter, task 8) when the owner says go.
+
+## Session 1g — 2026-11-20 (Phase 5: Revert adapter, task 8)
+- Shipped: `src/interfaces/IPositionFeeQuoter.sol` (own file), `src/adapters/RevertFeeQuoterAdapter.sol`; `test/unit/RevertFeeQuoterAdapter.t.sol` (3 incl. 1 fuzz), `test/fork/RevertFeeQuoterAdapterFork.t.sol` (14 fork tests incl. 1 fuzz, real minted positions).
+- Tests: `forge test` = 142 passed, 0 failed (warm run 75 s). Mutation checks: removing the fail-closed revert fails 4 tests; rounding the quote down fails 4 (unit + fork + fuzz).
+- Results: Normal/no-hook/native pools → PASS, quote 0; 1 bp exit-fee hook (PASS inside the 2 bp tolerance) → quote = ceil(gross/10_000); 500 bp fee → `Blocked(BLOCK_FEE)`; lock → `Blocked(BLOCK_LOCK)`; honest proxy → `Blocked(BLOCK_RISK)`; never recorded → `Unverified`; stale → `Unverified` (fresh at exactly maxAge), re-record restores it; H4 flips to `Blocked` after re-record (old PASS served inside the window = stated limit); unknown/zero tokenId → `UnknownPosition`; two positions in one pool quote the same.
+- Infrastructure: the first full run hit HTTP 429 from the public RPC (4 fork suites in parallel, ~100 tests, all unpinned). Fixed by pinning all fork tests to block 68,304,454 (see DECISIONS). Cold single-threaded 9 min; warm 75 s.
+- Next: Phase 6 (tests: tasks 11, 12, 24) when the owner says go. Note: that phase includes task 24 (H2 against the vault's own re-rehearsal), which may trigger the task 10 fallback.
