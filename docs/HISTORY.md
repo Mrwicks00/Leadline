@@ -27,3 +27,10 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - No private RPC key yet (task 27): public RPC still in use; fuzz limited to 8 runs.
 - No new limits for THREAT_MODEL.
 - Next: Phase 1 (tasks 4, 23) when the owner says go.
+
+## Session 1c — 2026-11-20 (Phase 1: exit simulator, tasks 4 + 23)
+- Shipped: `src/types/ExitReport.sol`, `src/simulator/ExitSimulator.sol` (promoted from the prototype; clean API, `classify` with a tolerance parameter, strict report decoding, constructor zero checks); `BurnOnlyLockHook`; burn-exit tests; unit tests for classify.
+- Tests: `forge test` = 42 passed, 0 failed (37 fork on Unichain Sepolia: 28 Section A unchanged + 9 burn/classify; 5 unit incl. 2 fuzz at 256 runs). Fuzz on fork stays at 8 runs (public RPC).
+- Task 23 result: burn-only lock hook → decrease rehearsal PASS, burn rehearsal BLOCK_LOCK with `BurnLocked` selector; real burn reverts, real decrease works. ExitFee burn matches a real burn within 1 wei; burn exit works on native-ETH pools and under gas griefing.
+- Learned: prototype had a latent bug in decoding the report (see DECISIONS).
+- Next: Phase 2 (hook inspector, task 5) when the owner says go.

@@ -36,25 +36,24 @@ Exit paths [decided 2026-11-20]: rehearse **both** `DECREASE_LIQUIDITY` and `BUR
 
 Known gaps (THREAT_MODEL): tokens are never actually pulled (hooks using `transferFrom(sender)` aren't exercised as in a real deposit); hooks can't be gas-capped individually, so a phase using ≥90% of its cap is classed as gas exhaustion (BLOCK_FAILED).
 
-Report [proposed]:
+Report [implemented in `src/types/ExitReport.sol`]:
 ```solidity
 struct ExitReport {
-    PoolId   poolId;
-    address  hook;
-    uint8    path;            // 0 = direct PoolManager, 1 = PositionManager
-    int128   added0;  int128 added1;      // what deposit cost (caller delta)
-    int128   returned0; int128 returned1; // what withdrawal paid (caller delta)
-    int128   hookTakeAdd0; int128 hookTakeAdd1;    // hook delta on add
-    int128   hookTakeRemove0; int128 hookTakeRemove1; // hook delta on remove
-    uint256  haircutBps;      // (added − returned) valued in token terms, see below
-    bool     addReverted;  bytes4 addRevertSelector;
-    bool     removeReverted; bytes4 removeRevertSelector;
-    uint256  gasUsedAdd; uint256 gasUsedRemove;
-    uint64   blockNumber;
-    uint8    exitPath;        // DECREASE or BURN
-    bool     outOfGas; bool returndataTruncated;
+    Verdict verdict;           // classified at DEFAULT_TOLERANCE_BPS (1); ExitSimulator.classify(report, bps) re-classifies
+    Path path;                 // DIRECT | POSITION_MANAGER
+    ExitPath exitPath;         // DECREASE | BURN
+    PoolId poolId; address hook;
+    uint256 added0, added1;        // what the deposit cost (caller delta magnitude)
+    uint256 returned0, returned1;  // what the withdrawal paid
+    uint256 haircut0, haircut1, haircutBps;
+    int256  hookClaims0, hookClaims1;   // change in the hook's ERC6909 claims = the hook's cut
+    bool addReverted, removeReverted; bytes4 addRevertSelector, removeRevertSelector;  // hook's own error, unwrapped
+    bool outOfGas, returndataTruncated, priceMoved;
+    uint256 gasUsedAdd, gasUsedRemove, tokenId; uint64 blockNumber; bytes32 hookCodeHash;
 }
 ```
+API: `rehearse(RehearseParams, Path, ExitPath) → ExitReport`; `rehearseBoth(RehearseParams) → (decrease, burn)` on the PositionManager path; `classify(ExitReport, toleranceBps) → Verdict`. `rehearse*` are non-view (they unlock the PoolManager then revert internally); on-chain callers use them in a normal call, off-chain callers use `eth_call`. BURN exists only on the PositionManager path (`BurnNeedsPositionManager`).
+
 Haircut [proposed]: add and remove happen at the same price with no swap between, so the fair round trip returns the deposit minus rounding (a few wei). Anything more is the hook's cut. Compare against `LiquidityAmounts` for the same liquidity at the current `sqrtPriceX96`, with a small rounding tolerance. If the hook moves price inside its callbacks (swap/donate), flag it.
 
 Robustness [agreed in principle]: bounded gas per call into the hook, bounded returndata copy (returndata bombs), native ETH pools, hooks that need `hookData` (caller can pass hookData; empty-hookData behaviour is reported).
