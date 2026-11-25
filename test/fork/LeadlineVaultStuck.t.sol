@@ -75,12 +75,12 @@ contract LeadlineVaultStuckTest is VaultBase {
 
         vm.prank(bob);
         vm.expectRevert(); // still locked: the claim waits
-        v.claim(swToken, bob);
+        v.claim(swToken, bob, false);
         assertEq(v.claims(swToken, bob), dl, "failed claim keeps the claim");
 
         sw.setLocked(false);
         vm.prank(bob);
-        v.claim(swToken, bob);
+        v.claim(swToken, bob, false);
         assertEq(v.claims(swToken, bob), 0);
         (,,,,,,, em) = v.positionAt(1);
         assertEq(em, 0);
@@ -88,7 +88,29 @@ contract LeadlineVaultStuckTest is VaultBase {
         assertGe(_value(bob) + 20, bobStart, "gets everything back (rounding only)");
         vm.prank(bob);
         vm.expectRevert(LeadlineVaultHook.NothingToClaim.selector);
-        v.claim(swToken, bob);
+        v.claim(swToken, bob, false);
+    }
+
+    /// @dev a second leaver after an earmark exists must be sized on EFFECTIVE liquidity (no double counting).
+    function test_L2_secondLeaverAfterEarmark_isSizedOnEffectiveLiquidity() public {
+        (LeadlineVaultHook v, H10_LockSwitch sw, uint256 swToken,) = _stuckSetup();
+        sw.setLocked(true);
+        uint256 half = v.shares().balanceOf(alice) / 2; // read first: a prank is consumed by the next call
+        vm.prank(alice);
+        v.withdraw(half, 0, 0, alice); // first leaver: earmarks half of her slice
+        (,, uint128 liq,,,,, uint128 em1) = v.positionAt(1);
+        assertEq(em1, v.claims(swToken, alice));
+        uint256 supply = v.shares().totalSupply();
+        uint256 bobShares = v.shares().balanceOf(bob);
+        uint256 expectedBob = ((uint256(liq) - em1) * bobShares) / supply; // effective liquidity, not the raw liquidity
+        uint256[] memory before_ = _effPerShare(v);
+        vm.prank(bob);
+        v.withdraw(bobShares, 0, 0, bob); // second leaver
+        assertEq(v.claims(swToken, bob), expectedBob, "bob's claim is his share of EFFECTIVE liquidity");
+        (,,,,,,, uint128 em2) = v.positionAt(1);
+        assertEq(em2, em1 + expectedBob, "earmarks add up, no double counting");
+        uint256[] memory after_ = _effPerShare(v);
+        for (uint256 i; i < before_.length; i++) assertGe(after_[i], before_[i], "the remaining holder was diluted");
     }
 
     function test_L2_allPositionsBlocked_withdrawGivesIdleAndClaims() public {
@@ -131,11 +153,27 @@ contract LeadlineVaultStuckTest is VaultBase {
 
         vm.prank(bob);
         vm.expectRevert(LeadlineVaultHook.Haircut.selector);
-        v.claim(tok, bob); // refuses to take the fee silently
+        v.claim(tok, bob, false); // refuses to take the fee silently
+        // ...but the leaver can choose to take it: what the claim pays with the fee on is 80% of what it pays without
+        uint256 snap = vm.snapshotState();
+        uint256 b0 = _value(bob);
+        vm.prank(bob);
+        v.claim(tok, bob, true);
+        uint256 withFee = _value(bob) - b0;
+        vm.revertToState(snap);
+        snap = vm.snapshotState();
+        H9_AdminFlip(h).setFee(0);
+        b0 = _value(bob);
+        vm.prank(bob);
+        v.claim(tok, bob, false);
+        uint256 noFee = _value(bob) - b0;
+        vm.revertToState(snap);
+        assertGt(withFee, 0);
+        assertApproxEqRel(withFee, (noFee * 8000) / 10_000, 0.001e18, "accepting takes exactly the fee, knowingly");
 
         H9_AdminFlip(h).setFee(0);
         vm.prank(bob);
-        v.claim(tok, bob);
+        v.claim(tok, bob, false);
         assertApproxEqAbs(_value(bob), bobStart, 20, "made whole once the hook stopped charging");
     }
 
@@ -203,7 +241,7 @@ contract LeadlineVaultStuckTest is VaultBase {
         (,, uint128 liq,,,,, uint128 em) = v.positionAt(1);
         assertEq(liq, em, "only the earmarked liquidity is left");
         vm.prank(bob);
-        v.claim(swToken, bob);
+        v.claim(swToken, bob, false);
         vm.prank(curator);
         v.exit(1); // nothing earmarked now: burns and removes
         assertEq(v.positionCount(), 1);
@@ -215,7 +253,7 @@ contract LeadlineVaultStuckTest is VaultBase {
         v.slice(2, 0, 1);
         vm.prank(eve);
         vm.expectRevert(LeadlineVaultHook.NothingToClaim.selector);
-        v.claim(1, eve);
+        v.claim(1, eve, false);
         uint256 s = v.shares().balanceOf(bob);
         vm.prank(bob);
         vm.expectRevert(); // InsufficientGas: never "blocked" just because the caller was stingy

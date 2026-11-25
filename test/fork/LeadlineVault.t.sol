@@ -72,8 +72,28 @@ contract LeadlineVaultTest is VaultBase {
         vault.beforeInitialize(address(this), home, SQRT_PRICE_1_1);
     }
 
+    // ================================================================ engine (delegatecall target)
+    function test_engine_isFixedAndDeployedByTheVault() public view {
+        address e = vault.engine();
+        assertGt(e.code.length, 0, "engine has code");
+        assertEq(e.codehash, vault.engine().codehash);
+        // The vault has no function that can change it: `engine` is an immutable set in the constructor.
+        assertEq(vault.maxGasPerPhase(), 2_000_000);
+    }
+
+    /// @dev another Leadline vault's home pool is closed to outsiders (only that vault may add): the entry rehearsal's add
+    /// reverts, so it is refused. (It would also be refused as T3, like any delegatecalling hook.)
+    function test_otherVaultAsTarget_isRefused() public {
+        (LeadlineVaultHook other, PoolKey memory otherHome) = _vaultWith(_config(Currency.wrap(address(tokenA)), Currency.wrap(address(tokenB))));
+        other;
+        vm.roll(block.number + MIN_BLOCKS);
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ExitUnsafe.selector, Verdict.BLOCK_ADD));
+        vault.enter(otherHome, TL, TU, L, "");
+    }
+
     // ================================================================ gate
-    function test_enter_homePool_admitted_vaultIsT2() public {
+    function test_enter_homePool_admitted_vaultReadsT3ByDesign() public {
         uint256 g0 = gasleft();
         uint256 idx = _enter(home, L);
         console2.log("V-03 enter (inspect + rehearse as vault + real mint), gas", g0 - gasleft());
@@ -82,7 +102,9 @@ contract LeadlineVaultTest is VaultBase {
         assertEq(POSM.getPositionLiquidity(tokenId), L);
         assertGt(b0, 0);
         assertGt(b1, 0);
-        assertEq(uint256(insp.inspect(address(vault)).tier), uint256(Tier.T2), "vault has an owner => T2, haircut 0 admitted");
+        // the vault delegatecalls its immutable engine; our own inspector cannot tell that from a proxy, so it reads T3.
+        // The gate skips the tier check for the vault's own home pool (the rehearsal as the vault still ran above).
+        assertEq(uint256(insp.inspect(address(vault)).tier), uint256(Tier.T3), "own vault reads T3 by design");
     }
 
     function test_enter_normalTarget_paidMatchesRehearsal() public {

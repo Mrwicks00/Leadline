@@ -17,6 +17,10 @@ import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {ExitReport, Verdict, Path, ExitPath, RehearseParams} from "../types/ExitReport.sol";
 import {ExitMath} from "./ExitMath.sol";
 
+/// @dev Transient slot that marks "an unlock in progress is a rehearsal". Shared by the engine and by whoever routes
+/// `unlockCallback` to it (the vault reads it directly).
+bytes32 constant REHEARSING_SLOT = keccak256("leadline.rehearsal.active");
+
 /// @title ExitRehearsal
 /// @notice The rehearsal engine (shared by ExitSimulator and the vault). Rehearses a real deposit and a real
 /// withdrawal against a hooked v4 pool, measures what comes back, then REVERTS so nothing persists.
@@ -54,7 +58,6 @@ abstract contract ExitRehearsal {
     // PoolManager -> hook) keeps 1/64. So anything >= 90% of the cap is classed as gas exhaustion.
     uint256 internal constant OOG_PCT = 90;
     uint256 internal constant PHASE_OVERHEAD_GAS = 150_000; // callback bookkeeping + reverting with the report
-    bytes32 internal constant REHEARSING_SLOT = keccak256("leadline.rehearsal.active");
     /// @dev Number of 32-byte words in ExitReport (all fields are static). Guarded by a unit test.
     uint256 internal constant REPORT_WORDS = 26;
     uint8 internal constant MODE_REHEARSE = 0; // new deposit + exit

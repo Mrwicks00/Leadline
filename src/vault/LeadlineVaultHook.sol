@@ -18,11 +18,12 @@ import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
 
-import {ExitRehearsal} from "../simulator/ExitRehearsal.sol";
+import {REHEARSING_SLOT} from "../simulator/ExitRehearsal.sol";
+import {RehearsalEngine} from "../simulator/RehearsalEngine.sol";
 import {ExitMath} from "../simulator/ExitMath.sol";
 import {LeadlineShares} from "./LeadlineShares.sol";
 import {HookInspector} from "../inspector/HookInspector.sol";
-import {ExitReport, Verdict, Path, ExitPath, RehearseParams} from "../types/ExitReport.sol";
+import {Verdict, RehearseParams} from "../types/ExitReport.sol";
 import {Inspection, Tier} from "../types/Inspection.sol";
 
 /// @title LeadlineVaultHook
@@ -42,7 +43,7 @@ import {Inspection, Tier} from "../types/Inspection.sol";
 ///   are swept to idle before any share change, so newcomers can't capture them.
 /// - The curator can only mint into vault-owned positions and exit them back to idle; there is no transfer of funds
 ///   to any address other than a withdrawing depositor's chosen receiver.
-contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
+contract LeadlineVaultHook is BaseHook, IUnlockCallback {
     using PoolIdLibrary for PoolKey;
     using CurrencyLibrary for Currency;
     using TransientStateLibrary for IPoolManager;
@@ -93,6 +94,8 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         CLAIM
     }
 
+    uint256 internal constant BPS = 10_000;
+    uint256 internal constant ROUNDING_WEI = 2; // add rounds up, remove rounds down
     uint256 public constant MAX_POSITIONS = 4;
     uint256 public constant INITIAL_SHARES = 1e18;
 
@@ -104,6 +107,11 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     uint256 public immutable toleranceBps;
     uint256 public immutable t2CapBps;
     uint256 public immutable maxPositionBps;
+    /// @notice Gas cap per rehearsal phase and per isolated slice.
+    uint256 public immutable maxGasPerPhase;
+    ExitMath public immutable exitMath;
+    /// @notice The rehearsal engine this vault delegatecalls. Deployed by the constructor; immutable.
+    address public immutable engine;
     uint256 public immutable firstTrancheBps;
     uint256 public immutable probationBlocks;
     uint256 public immutable probeMaxAge;
@@ -139,6 +147,8 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     error BadValue();
     error Quarantined(uint256 index);
     error NotSelf();
+    error InsufficientGas(uint256 have, uint256 need);
+    error EngineDidNotRevert();
     error Haircut();
     error NothingToClaim();
     error ProbeStale(uint256 index);
@@ -154,7 +164,6 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
 
     constructor(Config memory c)
         BaseHook(c.poolManager)
-        ExitRehearsal(c.maxGasPerPhase, c.exitMath)
     {
         if (
             address(c.positionManager) == address(0) || address(c.inspector) == address(0) || address(c.exitMath) == address(0) || c.curator == address(0)
@@ -177,6 +186,9 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         owner = c.owner;
         curator = c.curator;
         shares = new LeadlineShares(c.name, c.symbol);
+        maxGasPerPhase = c.maxGasPerPhase;
+        exitMath = c.exitMath;
+        engine = address(new RehearsalEngine(c.poolManager, c.positionManager, c.maxGasPerPhase, c.exitMath));
         emit CuratorSet(c.curator);
     }
 
@@ -239,36 +251,18 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         }
     }
 
-    // ---------------------------------------------------------------- ExitRehearsal plumbing
-    function _pm() internal view override returns (IPoolManager) {
-        return poolManager;
-    }
-
-    function _posm() internal view override returns (IPositionManager) {
-        return positionManager;
-    }
-
-    /// @dev The vault never burns in a rehearsal, never reports selectors or hook claims: drop that code.
-    function _burnCall(uint256, bytes memory) internal pure override returns (bytes memory, bytes memory) {
-        revert BurnNeedsPositionManager();
-    }
-
-    function _extras(RehearseParams memory, Snap memory, ExitReport memory) internal pure override {}
-
-    function _snapClaims(RehearseParams memory, Snap memory) internal pure override {}
-
-    function _innerSelector(bytes memory) internal pure override returns (bytes4) {
-        return bytes4(0);
-    }
-
-    /// @dev The vault only rehearses on the PositionManager path (as itself); the direct path is never used.
-    function _directModify(RehearseParams memory, int256)
-        internal
-        pure
-        override
-        returns (bool, bytes memory, bool, uint256)
-    {
-        revert BurnNeedsPositionManager();
+    // ---------------------------------------------------------------- rehearsal engine (delegatecall)
+    /// @dev Runs `data` on the immutable engine in THIS contract's context (see RehearsalEngine: same sender and
+    /// msgSender() as a real move). Revert data is bubbled verbatim; it is bounded because the engine copies hook
+    /// return data with a cap.
+    function _delegate(bytes memory data) private returns (bytes memory ret) {
+        bool ok;
+        (ok, ret) = engine.delegatecall(data);
+        if (!ok) {
+            assembly ("memory-safe") {
+                revert(add(ret, 0x20), mload(ret))
+            }
+        }
     }
 
     // ---------------------------------------------------------------- roles
@@ -377,13 +371,16 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
             revert RateLimited(lastEntryBlock + minBlocksBetweenEntries);
         }
         _requireFreshAndClean();
-        Inspection memory ins = inspector.inspectAndCache(address(rp.key.hooks));
-        ExitReport memory r = _rehearse(rp, Path.POSITION_MANAGER, ExitPath.DECREASE);
-        Verdict v = _classify(r, toleranceBps);
-        if (v != Verdict.PASS) revert ExitUnsafe(v);
-        if (!_admits(ins.tier, r.haircutBps)) revert TierNotAdmitted(ins.tier);
-        max0 = r.added0 + (r.added0 * slippageBps) / BPS + ROUNDING_WEI;
-        max1 = r.added1 + (r.added1 * slippageBps) / BPS + ROUNDING_WEI;
+        // The vault's own home pool is trusted code (and our inspector can't tell its immutable delegate from a proxy:
+        // it reads T3), so the tier check is skipped for it; the rehearsal as the vault below still runs.
+        Tier tier = address(rp.key.hooks) == address(this) ? Tier.T1 : inspector.inspectAndCache(address(rp.key.hooks)).tier;
+        (uint8 v, uint256 haircutBps, uint256 added0, uint256 added1) = abi.decode(
+            _delegate(abi.encodeCall(RehearsalEngine.rehearseV, (rp, toleranceBps))), (uint8, uint256, uint256, uint256)
+        );
+        if (Verdict(v) != Verdict.PASS) revert ExitUnsafe(Verdict(v));
+        if (!_admits(tier, haircutBps)) revert TierNotAdmitted(tier);
+        max0 = added0 + (added0 * slippageBps) / BPS + ROUNDING_WEI;
+        max1 = added1 + (added1 * slippageBps) / BPS + ROUNDING_WEI;
     }
 
     // ---------------------------------------------------------------- probes (limit 1)
@@ -400,12 +397,20 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
             p.quarantined = false; // nothing at risk
             return Verdict.PASS;
         }
-        ExitReport memory r = _probe(RehearseParams(p.key, p.tickLower, p.tickUpper, liq, p.hookData), p.tokenId);
-        v = _classify(r, toleranceBps);
+        (uint8 pv, uint256 haircutBps) = abi.decode(
+            _delegate(
+                abi.encodeCall(
+                    RehearsalEngine.probeV,
+                    (RehearseParams(p.key, p.tickLower, p.tickUpper, liq, p.hookData), p.tokenId, toleranceBps)
+                )
+            ),
+            (uint8, uint256)
+        );
+        v = Verdict(pv);
         bool bad = v != Verdict.PASS; // the tier was checked at entry and a deployed hook's code can't change
         p.lastProbeBlock = uint64(block.number);
         p.quarantined = bad;
-        emit Probed(index, p.key.toId(), v, r.haircutBps, bad);
+        emit Probed(index, p.key.toId(), v, haircutBps, bad);
     }
 
     /// @dev Reverts unless every position is un-quarantined and was probed (or entered) within `probeMaxAge` blocks.
@@ -449,7 +454,15 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
 
     // ---------------------------------------------------------------- unlock callback
     function unlockCallback(bytes calldata data) external onlyPoolManager returns (bytes memory) {
-        if (_isRehearsing()) _rehearsalCallback(data); // always reverts with the report
+        bytes32 slot = REHEARSING_SLOT;
+        bool rehearsing;
+        assembly {
+            rehearsing := tload(slot)
+        }
+        if (rehearsing) {
+            _delegate(abi.encodeCall(RehearsalEngine.callbackV, (data))); // always reverts with the report
+            revert EngineDidNotRevert();
+        }
         (Op op, bytes memory payload) = abi.decode(data, (Op, bytes));
         if (op == Op.DEPOSIT) return _depositCb(payload);
         if (op == Op.WITHDRAW) return _withdrawCb(payload);
@@ -524,16 +537,24 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     }
 
     /// @notice Redeem the liquidity earmarked for you when your withdrawal found this position's exit blocked. Pays
-    /// `receiver`. Reverts while the hook still blocks or charges the exit (your claim stays).
-    function claim(uint256 tokenId, address receiver) external nonReentrant returns (uint256 out0, uint256 out1) {
+    /// `receiver`. Reverts while the hook blocks the exit (your claim stays). If the hook is paying less than a fair
+    /// exit (a fee), it also reverts unless you pass `acceptHaircut = true`: the fee is never taken silently, but you
+    /// can choose to take it.
+    function claim(uint256 tokenId, address receiver, bool acceptHaircut)
+        external
+        nonReentrant
+        returns (uint256 out0, uint256 out1)
+    {
         (out0, out1) = abi.decode(
-            poolManager.unlock(abi.encode(Op.CLAIM, abi.encode(msg.sender, receiver, tokenId))), (uint256, uint256)
+            poolManager.unlock(abi.encode(Op.CLAIM, abi.encode(msg.sender, receiver, tokenId, acceptHaircut))),
+            (uint256, uint256)
         );
         emit Claimed(tokenId, msg.sender, out0, out1);
     }
 
     function _claimCb(bytes memory payload) private returns (bytes memory) {
-        (address who, address receiver, uint256 tokenId) = abi.decode(payload, (address, address, uint256));
+        (address who, address receiver, uint256 tokenId, bool accept) =
+            abi.decode(payload, (address, address, uint256, bool));
         uint256 dl = claims[tokenId][who];
         if (dl == 0) revert NothingToClaim();
         uint256 n = _positions.length;
@@ -541,7 +562,7 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
             if (_positions[i].tokenId != tokenId) continue;
             claims[tokenId][who] = 0;
             _positions[i].earmarked -= uint128(dl);
-            _sliceChecked(KIND_DECREASE, i, dl);
+            _sliceChecked(KIND_DECREASE, i, dl, !accept);
             (uint256 out0, uint256 out1) = _takePositionManagerCredit(receiver);
             return abi.encode(out0, out1);
         }
@@ -581,7 +602,7 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
             uint256 dl = kind == KIND_INCREASE ? _mulDivUp(eff, amt, supply) : (eff * amt) / supply;
             if (dl == 0) continue;
             if (kind == KIND_INCREASE) {
-                _sliceChecked(kind, i, dl);
+                _sliceChecked(kind, i, dl, true);
             } else {
                 _requireSliceGas();
                 try this.slice{gas: maxGasPerPhase}(kind, i, dl) {}
@@ -594,6 +615,12 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         }
     }
 
+    function _exceeds(uint256 added, uint256 haircut, uint256 toleranceBps_) private pure returns (bool) {
+        uint256 tol = (added * toleranceBps_) / BPS;
+        if (tol < ROUNDING_WEI) tol = ROUNDING_WEI;
+        return haircut > tol;
+    }
+
     /// @dev Before each isolated slice: the cap must really be available, so a slice is never reported blocked just
     /// because the caller supplied too little gas (a loud revert instead).
     function _requireSliceGas() private view {
@@ -604,16 +631,16 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     /// @dev Only the vault itself (isolated self-call from `_eachPosition`).
     function slice(uint8 kind, uint256 i, uint256 dl) external {
         if (msg.sender != address(this)) revert NotSelf();
-        _sliceChecked(kind, i, dl);
+        _sliceChecked(kind, i, dl, true);
     }
 
     /// @dev One action on one position. A DECREASE of `dl > 0` must pay at least the same-instant reference amount
     /// (what a hook-free exit pays at the current price, from ExitMath) within the tolerance, else `Haircut`: a hook
     /// that silently charges is treated like one that blocks. The reference is only compared, never used to price.
-    function _sliceChecked(uint8 kind, uint256 i, uint256 dl) private {
+    function _sliceChecked(uint8 kind, uint256 i, uint256 dl, bool enforce) private {
         Position storage p = _positions[i];
         bool inc = kind == KIND_INCREASE;
-        bool check = kind == KIND_DECREASE;
+        bool check = kind == KIND_DECREASE && enforce;
         int256 b0;
         int256 b1;
         if (check) {

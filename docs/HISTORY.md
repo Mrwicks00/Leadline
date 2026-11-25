@@ -81,3 +81,10 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - Result: L2 logic is proven; deployability is not. See DECISIONS "STOP".
 - Not done on this branch: full regression, docs for L2 in ARCHITECTURE/THREAT_MODEL (waiting on the size decision, since the engine split changes what the vault contains).
 - Next: owner's yes/no on the engine split; then finish L2, run everything, merge.
+
+## Session 1j — 2026-11-25 (Limit 2, task 30: finished, engine split)
+- Owner said yes to the engine split. Done: `RehearsalEngine` (delegatecall target), vault routes rehearsal/probe/callback through it, home-pool tier check skipped for the vault's own hook, `claim` got `acceptHaircut`, per-slice gas check, engine/other-vault tests, second-leaver test.
+- Tests: `forge test` = **164 passed, 0 failed** (115 fork on the pinned block, 49 unit). Vault 23,132 B (limit 24,576). Four mutation checks on the L2 logic all fail tests.
+- Honest corrections to what I said earlier: the engine split freed 3.7 KB, not ~7 KB; and the first claim design could lock a permanently-charged slice forever (fixed with `acceptHaircut`).
+- Status of the 11 limits: L1 reduced (done), L2 closed (done). L3–L11 and the new task 40 remain.
+- Next: task 31 (L3, post-checks on deposits/exact shapes) when the owner says go.

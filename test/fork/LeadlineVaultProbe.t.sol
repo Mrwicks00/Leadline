@@ -86,6 +86,11 @@ contract LeadlineVaultProbeTest is VaultBase {
         v.withdraw(s, 0, 0, alice);
         uint256 got = _value(alice) - before_;
         uint256 total = 2 * SEED;
+        // the aged hook charges on exit: the withdrawal earmarked that slice (never taken silently); alice takes the fee knowingly
+        (, uint256 tok,,,,,,) = v.positionAt(0);
+        vm.prank(alice);
+        v.claim(tok, alice, true);
+        got = _value(alice) - before_;
         uint256 loss = total - got;
         console2.log("TVL / position / loss", total, b0 + b1, loss);
         assertApproxEqRel(loss, (b0 + b1) / 10, 0.01e18, "the fee really hit that slice (10%)");
