@@ -371,7 +371,7 @@ abstract contract ExitRehearsal {
         r.returndataTruncated = trunc;
     }
 
-    function _exceeds(uint256 added, uint256 haircut, uint256 toleranceBps) private pure returns (bool) {
+    function _exceeds(uint256 added, uint256 haircut, uint256 toleranceBps) internal pure returns (bool) {
         uint256 tol = (added * toleranceBps) / BPS;
         if (tol < ROUNDING_WEI) tol = ROUNDING_WEI;
         return haircut > tol;

@@ -74,3 +74,10 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - Problems found and fixed on the way: (1) the vault outgrew EIP-170 (see DECISIONS for the cuts); (2) the vault's own bytecode was flagged T3 by the inspector because of dead trailing data — fixed with the reachability rule, which also removes the same false positive for real hooks in Phase 7; (3) new limit recorded: `tx.origin`-aware hooks (task 40).
 - Honest status of the 11 limits: L1 reduced (not closed: money already in is exposed until exited). L2–L11 not started.
 - Next: task 30 (L2 stuck withdrawals) when the owner says go.
+
+## Session 1i — 2026-11-25 (Limit 2, task 30: partial — STOPPED at a size decision)
+- Built on branch `l2-claims-wip`: per-position isolated exits (own gas-capped self-call, no returndata copied), same-instant reference post-check (`Haircut`), earmarked claims (`claims`, `Position.earmarked`, `claim()`), `exit()` that respects earmarks, effective-liquidity share accounting, precise per-slice gas check. Test hook H10 (owner can lock exits). Vault tests split into `VaultBase` + 3 files (the single test contract's creation code had passed the 49,152-byte limit).
+- Tests: 9 L2 tests pass (incl. 24-run fuzz on conservation and no dilution; gas burner and returndata bomb isolated; a 20% fee switched on is earmarked and refused on claim until it stops). They pass only with the inspector's scan limit raised in a local run: the vault is 26.9 KB, over the limit, so the real build fails `--sizes` and the inspector reads it as "too large, T3".
+- Result: L2 logic is proven; deployability is not. See DECISIONS "STOP".
+- Not done on this branch: full regression, docs for L2 in ARCHITECTURE/THREAT_MODEL (waiting on the size decision, since the engine split changes what the vault contains).
+- Next: owner's yes/no on the engine split; then finish L2, run everything, merge.

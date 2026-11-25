@@ -15,6 +15,7 @@ import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.so
 import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
 
 import {ExitRehearsal} from "../simulator/ExitRehearsal.sol";
@@ -45,6 +46,7 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     using PoolIdLibrary for PoolKey;
     using CurrencyLibrary for Currency;
     using TransientStateLibrary for IPoolManager;
+    using StateLibrary for IPoolManager;
 
     // ---------------------------------------------------------------- config
     struct Config {
@@ -80,13 +82,15 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         uint64 enteredBlock;
         uint64 lastProbeBlock; // last block this position's real exit was rehearsed (entry counts as the first)
         bool quarantined; // the last probe failed: no new money while true; a later passing probe clears it
+        uint128 earmarked; // liquidity owed to leavers whose slice was blocked at withdrawal (see `claims`)
     }
 
     enum Op {
         DEPOSIT,
         WITHDRAW,
         ENTER,
-        EXIT
+        EXIT,
+        CLAIM
     }
 
     uint256 public constant MAX_POSITIONS = 4;
@@ -109,6 +113,8 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     /// @notice Can replace the curator and use the emergency exit. Fixed at deployment (put a multisig here).
     address public immutable owner;
     address public curator;
+    /// @notice Liquidity of position `tokenId` owed to `owner` because its exit was blocked when they withdrew.
+    mapping(uint256 tokenId => mapping(address owner => uint256)) public claims;
     uint256 public lastEntryBlock;
     Position[] internal _positions;
 
@@ -132,12 +138,17 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     error BadIndex();
     error BadValue();
     error Quarantined(uint256 index);
+    error NotSelf();
+    error Haircut();
+    error NothingToClaim();
     error ProbeStale(uint256 index);
 
     event CuratorSet(address indexed curator);
     event Deposited(address indexed payer, address indexed receiver, uint256 shares, uint256 paid0, uint256 paid1);
     event Withdrawn(address indexed owner, address indexed receiver, uint256 shares, uint256 out0, uint256 out1);
     event Entered(uint256 indexed index, uint256 tokenId, uint256 paid0, uint256 paid1);
+    event Earmarked(uint256 indexed tokenId, address indexed owner, uint256 liquidity);
+    event Claimed(uint256 indexed tokenId, address indexed owner, uint256 out0, uint256 out1);
     event Probed(uint256 indexed index, PoolId indexed poolId, Verdict verdict, uint256 haircutBps, bool quarantined);
     event Exited(uint256 indexed index, uint256 out0, uint256 out1);
 
@@ -350,7 +361,7 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
             abi.decode(poolManager.unlock(abi.encode(Op.ENTER, abi.encode(rp, max0, max1))), (uint256[3]));
         if (res[1] > max0 || res[2] > max1) revert Slippage();
         _positions.push(
-            Position(rp.key, rp.tickLower, rp.tickUpper, res[0], res[1], res[2], rp.hookData, uint64(block.number), uint64(block.number), false)
+            Position(rp.key, rp.tickLower, rp.tickUpper, res[0], res[1], res[2], rp.hookData, uint64(block.number), uint64(block.number), false, 0)
         );
         index = _positions.length - 1;
         _checkCap(rp.key.toId(), idleBefore[0], idleBefore[1]);
@@ -429,8 +440,10 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         if (msg.sender != curator && msg.sender != owner) revert NotCuratorOrOwner();
         if (index >= _positions.length) revert BadIndex();
         (out0, out1) = abi.decode(poolManager.unlock(abi.encode(Op.EXIT, abi.encode(index))), (uint256, uint256));
-        _positions[index] = _positions[_positions.length - 1];
-        _positions.pop();
+        if (_positions[index].earmarked == 0) {
+            _positions[index] = _positions[_positions.length - 1];
+            _positions.pop();
+        }
         emit Exited(index, out0, out1);
     }
 
@@ -441,6 +454,7 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         if (op == Op.DEPOSIT) return _depositCb(payload);
         if (op == Op.WITHDRAW) return _withdrawCb(payload);
         if (op == Op.ENTER) return _enterCb(payload);
+        if (op == Op.CLAIM) return _claimCb(payload);
         return _exitCb(payload);
     }
 
@@ -450,7 +464,7 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         _collectFees();
         (uint256 idle0, uint256 idle1) = idleBalances();
         if (currency0.isAddressZero()) idle0 -= msgValue; // msg.value is not idle yet
-        _adjustAll(KIND_INCREASE, amt, supply);
+        _eachPosition(KIND_INCREASE, amt, supply, address(0));
         uint256 debt0 = _settlePositionManagerDebt(currency0, payer, payer);
         uint256 debt1 = _settlePositionManagerDebt(currency1, payer, payer);
         uint256 idleIn0 = _mulDivUp(idle0, amt, supply);
@@ -468,7 +482,7 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
         (address receiver, uint256 amt, uint256 supply) = abi.decode(payload, (address, uint256, uint256));
         _collectFees();
         (uint256 idle0, uint256 idle1) = idleBalances();
-        _adjustAll(KIND_DECREASE, amt, supply);
+        _eachPosition(KIND_DECREASE, amt, supply, receiver);
         (uint256 out0, uint256 out1) = _takePositionManagerCredit(receiver);
         return abi.encode(out0, out1, (idle0 * amt) / supply, (idle1 * amt) / supply);
     }
@@ -488,60 +502,138 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
     }
 
     function _exitCb(bytes memory payload) private returns (bytes memory) {
-        Position storage p = _positions[abi.decode(payload, (uint256)) ];
-        uint128 l = positionManager.getPositionLiquidity(p.tokenId);
-        // DECREASE (the rehearsed exit) to zero, then BURN the empty NFT: with zero liquidity BURN never calls the
-        // pool's hook (PositionManager._burn only modifies liquidity if > 0). A zero DECREASE is skipped.
-        bytes memory actions = new bytes(l > 0 ? 2 : 1);
+        Position storage p = _positions[abi.decode(payload, (uint256))];
+        uint128 e = p.earmarked;
+        uint128 l = positionManager.getPositionLiquidity(p.tokenId) - e; // effective liquidity
+        // DECREASE (the rehearsed exit) to the earmarked floor, then BURN the empty NFT only if nothing is earmarked:
+        // with zero liquidity BURN never calls the pool's hook (PositionManager._burn only modifies liquidity if > 0).
+        bytes memory actions = new bytes((l > 0 ? 1 : 0) + (e == 0 ? 1 : 0));
         bytes[] memory params = new bytes[](actions.length);
         uint256 k;
         if (l > 0) {
             actions[k] = bytes1(uint8(Actions.DECREASE_LIQUIDITY));
             params[k++] = abi.encode(p.tokenId, uint256(l), uint128(0), uint128(0), p.hookData);
         }
-        actions[k] = bytes1(uint8(Actions.BURN_POSITION));
-        params[k] = abi.encode(p.tokenId, uint128(0), uint128(0), p.hookData);
-        positionManager.modifyLiquiditiesWithoutUnlock(actions, params);
+        if (e == 0) {
+            actions[k] = bytes1(uint8(Actions.BURN_POSITION));
+            params[k] = abi.encode(p.tokenId, uint128(0), uint128(0), p.hookData);
+        }
+        if (actions.length > 0) positionManager.modifyLiquiditiesWithoutUnlock(actions, params);
         (uint256 out0, uint256 out1) = _takePositionManagerCredit(address(this));
         return abi.encode(out0, out1);
+    }
+
+    /// @notice Redeem the liquidity earmarked for you when your withdrawal found this position's exit blocked. Pays
+    /// `receiver`. Reverts while the hook still blocks or charges the exit (your claim stays).
+    function claim(uint256 tokenId, address receiver) external nonReentrant returns (uint256 out0, uint256 out1) {
+        (out0, out1) = abi.decode(
+            poolManager.unlock(abi.encode(Op.CLAIM, abi.encode(msg.sender, receiver, tokenId))), (uint256, uint256)
+        );
+        emit Claimed(tokenId, msg.sender, out0, out1);
+    }
+
+    function _claimCb(bytes memory payload) private returns (bytes memory) {
+        (address who, address receiver, uint256 tokenId) = abi.decode(payload, (address, address, uint256));
+        uint256 dl = claims[tokenId][who];
+        if (dl == 0) revert NothingToClaim();
+        uint256 n = _positions.length;
+        for (uint256 i; i < n; i++) {
+            if (_positions[i].tokenId != tokenId) continue;
+            claims[tokenId][who] = 0;
+            _positions[i].earmarked -= uint128(dl);
+            _sliceChecked(KIND_DECREASE, i, dl);
+            (uint256 out0, uint256 out1) = _takePositionManagerCredit(receiver);
+            return abi.encode(out0, out1);
+        }
+        revert NothingToClaim();
     }
 
     // ---------------------------------------------------------------- internals
     /// @dev Sweep accrued fees of every position to idle (DECREASE 0 credits fees), so share changes never hand
     /// accrued fees to the depositor or withdrawer.
     function _collectFees() private {
-        _adjustAll(KIND_FEES, 0, 1);
+        _eachPosition(KIND_FEES, 0, 1, address(0));
         _takePositionManagerCredit(address(this));
     }
 
     uint8 private constant KIND_FEES = 0; // DECREASE 0: credits accrued fees
-    uint8 private constant KIND_INCREASE = 1; // deposit: INCREASE by ceil(L_i * amt / supply)
-    uint8 private constant KIND_DECREASE = 2; // withdraw: DECREASE by floor(L_i * amt / supply)
+    uint8 private constant KIND_INCREASE = 1; // deposit: INCREASE by ceil(eff_i * amt / supply)
+    uint8 private constant KIND_DECREASE = 2; // withdraw: DECREASE by floor(eff_i * amt / supply)
 
-    /// @dev Batches one action over every non-empty position in a single PositionManager call. Skips positions where
-    /// the computed liquidity is 0 (the PoolManager rejects a zero change on an empty position).
-    function _adjustAll(uint8 kind, uint256 amt, uint256 supply) private {
+    /// @dev Runs `kind` on every position with effective liquidity (actual - earmarked), ONE POSITION AT A TIME.
+    /// Fee sweeps and withdrawals are isolated (own gas-capped self-call, no returndata copied): a position whose hook
+    /// reverts, burns its gas cap, or pays out less than the reference amount just doesn't take part; a withdrawal
+    /// earmarks that slice as the leaver's claim instead of failing. Deposits are not isolated: buying into a position
+    /// that can't be entered would dilute holders, so the deposit reverts.
+    function _eachPosition(uint8 kind, uint256 amt, uint256 supply, address leaver) private {
         uint256 n = _positions.length;
-        if (n == 0) return;
-        bytes memory actions = new bytes(n);
-        bytes[] memory params = new bytes[](n);
-        uint256 k;
         for (uint256 i; i < n; i++) {
             Position storage p = _positions[i];
             uint256 liq = positionManager.getPositionLiquidity(p.tokenId);
-            uint256 dl = kind == KIND_FEES ? 0 : kind == KIND_INCREASE ? _mulDivUp(liq, amt, supply) : (liq * amt) / supply;
-            if (liq == 0 || (kind != KIND_FEES && dl == 0)) continue;
-            bool inc = kind == KIND_INCREASE;
-            actions[k] = bytes1(uint8(inc ? Actions.INCREASE_LIQUIDITY : Actions.DECREASE_LIQUIDITY));
-            uint128 bound = inc ? type(uint128).max : 0;
-            params[k++] = abi.encode(p.tokenId, dl, bound, bound, p.hookData);
+            if (kind == KIND_FEES) {
+                if (liq > 0) {
+                    _requireSliceGas();
+                    try this.slice{gas: maxGasPerPhase}(kind, i, 0) {} catch {}
+                }
+                continue;
+            }
+            uint256 eff = liq - p.earmarked;
+            uint256 dl = kind == KIND_INCREASE ? _mulDivUp(eff, amt, supply) : (eff * amt) / supply;
+            if (dl == 0) continue;
+            if (kind == KIND_INCREASE) {
+                _sliceChecked(kind, i, dl);
+            } else {
+                _requireSliceGas();
+                try this.slice{gas: maxGasPerPhase}(kind, i, dl) {}
+                catch {
+                    p.earmarked += uint128(dl);
+                    claims[p.tokenId][leaver] += dl;
+                    emit Earmarked(p.tokenId, leaver, dl);
+                }
+            }
         }
-        if (k == 0) return;
-        assembly {
-            mstore(actions, k)
-            mstore(params, k)
+    }
+
+    /// @dev Before each isolated slice: the cap must really be available, so a slice is never reported blocked just
+    /// because the caller supplied too little gas (a loud revert instead).
+    function _requireSliceGas() private view {
+        uint256 need = (maxGasPerPhase * 64) / 63 + 100_000;
+        if (gasleft() < need) revert InsufficientGas(gasleft(), need);
+    }
+
+    /// @dev Only the vault itself (isolated self-call from `_eachPosition`).
+    function slice(uint8 kind, uint256 i, uint256 dl) external {
+        if (msg.sender != address(this)) revert NotSelf();
+        _sliceChecked(kind, i, dl);
+    }
+
+    /// @dev One action on one position. A DECREASE of `dl > 0` must pay at least the same-instant reference amount
+    /// (what a hook-free exit pays at the current price, from ExitMath) within the tolerance, else `Haircut`: a hook
+    /// that silently charges is treated like one that blocks. The reference is only compared, never used to price.
+    function _sliceChecked(uint8 kind, uint256 i, uint256 dl) private {
+        Position storage p = _positions[i];
+        bool inc = kind == KIND_INCREASE;
+        bool check = kind == KIND_DECREASE;
+        int256 b0;
+        int256 b1;
+        if (check) {
+            b0 = poolManager.currencyDelta(address(positionManager), currency0);
+            b1 = poolManager.currencyDelta(address(positionManager), currency1);
         }
+        bytes memory actions = abi.encodePacked(uint8(inc ? Actions.INCREASE_LIQUIDITY : Actions.DECREASE_LIQUIDITY));
+        bytes[] memory params = new bytes[](1);
+        uint128 bound = inc ? type(uint128).max : 0;
+        params[0] = abi.encode(p.tokenId, dl, bound, bound, p.hookData);
         positionManager.modifyLiquiditiesWithoutUnlock(actions, params);
+        if (check) {
+            (uint160 sqrtP, int24 tick,,) = poolManager.getSlot0(p.key.toId());
+            (uint256 r0, uint256 r1) = exitMath.referenceAmounts(sqrtP, tick, p.tickLower, p.tickUpper, uint128(dl));
+            uint256 got0 = uint256(poolManager.currencyDelta(address(positionManager), currency0) - b0);
+            uint256 got1 = uint256(poolManager.currencyDelta(address(positionManager), currency1) - b1);
+            if (_exceeds(r0, r0 > got0 ? r0 - got0 : 0, toleranceBps) || _exceeds(r1, r1 > got1 ? r1 - got1 : 0, toleranceBps)) {
+                revert Haircut();
+            }
+        }
     }
 
     /// @dev Pays whatever the PositionManager owes the PoolManager in `c` via settleFor, from `payer` (an
@@ -643,7 +735,8 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
             uint256 book0,
             uint256 book1,
             uint64 lastProbeBlock,
-            bool quarantined
+            bool quarantined,
+            uint128 earmarked
         )
     {
         Position storage p = _positions[i];
@@ -654,7 +747,8 @@ contract LeadlineVaultHook is BaseHook, ExitRehearsal, IUnlockCallback {
             p.book0,
             p.book1,
             p.lastProbeBlock,
-            p.quarantined
+            p.quarantined,
+            p.earmarked
         );
     }
 }
