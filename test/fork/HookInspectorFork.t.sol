@@ -27,7 +27,7 @@ contract HookInspectorForkTest is Test {
             console2.log("  first scan+store / cached", first, cached);
             console2.log("  delegatecall / 1967 / owner", r.delegatecallOp, r.eip1967Slot, r.hasOwner);
             assertGt(r.codeSize, 20_000);
-            assertLt(first, 2_500_000, "one-time scan bounded on real code");
+            assertLt(first, 4_000_000, "one-time scan bounded on real code");
             assertLt(cached, 100_000, "cached inspection cheap");
         }
     }

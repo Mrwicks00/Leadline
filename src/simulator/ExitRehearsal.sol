@@ -15,6 +15,7 @@ import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionMa
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 
 import {ExitReport, Verdict, Path, ExitPath, RehearseParams} from "../types/ExitReport.sol";
+import {ExitMath} from "./ExitMath.sol";
 
 /// @title ExitRehearsal
 /// @notice The rehearsal engine (shared by ExitSimulator and the vault). Rehearses a real deposit and a real
@@ -38,6 +39,7 @@ abstract contract ExitRehearsal {
     error SimulationDidNotRevert();
     error MalformedReport();
     error ZeroLiquidity();
+    error NoExitMath();
     /// @dev BURN_POSITION only exists on the PositionManager path.
     error BurnNeedsPositionManager();
     /// @dev The one and only way a rehearsal ends: unwinds the unlock, carrying the report.
@@ -53,13 +55,21 @@ abstract contract ExitRehearsal {
     uint256 internal constant OOG_PCT = 90;
     uint256 internal constant PHASE_OVERHEAD_GAS = 150_000; // callback bookkeeping + reverting with the report
     bytes32 internal constant REHEARSING_SLOT = keccak256("leadline.rehearsal.active");
+    /// @dev Number of 32-byte words in ExitReport (all fields are static). Guarded by a unit test.
+    uint256 internal constant REPORT_WORDS = 26;
+    uint8 internal constant MODE_REHEARSE = 0; // new deposit + exit
+    uint8 internal constant MODE_PROBE = 1; // exit of an existing position
 
     /// @notice Gas cap applied to each phase (add, remove). v4 forwards all gas to hooks, so the cap is on the
     /// PositionManager / PoolManager call that contains the hook call.
     uint256 public immutable maxGasPerPhase;
 
-    constructor(uint256 _maxGasPerPhase) {
+    /// @notice Pure maths helper for probes (address(0) = probes unavailable, e.g. the public simulator).
+    ExitMath public immutable exitMath;
+
+    constructor(uint256 _maxGasPerPhase, ExitMath _exitMath) {
         maxGasPerPhase = _maxGasPerPhase;
+        exitMath = _exitMath;
     }
 
     function _pm() internal view virtual returns (IPoolManager);
@@ -67,15 +77,32 @@ abstract contract ExitRehearsal {
     function _posm() internal view virtual returns (IPositionManager);
 
     // ---------------------------------------------------------------- rehearsal driver
-    function _rehearse(RehearseParams memory p, Path path, ExitPath exitPath) internal returns (ExitReport memory r) {
+    /// @dev Rehearse a NEW deposit of `p.liquidity` and its exit, then revert.
+    function _rehearse(RehearseParams memory p, Path path, ExitPath exitPath) internal returns (ExitReport memory) {
         if (p.liquidity == 0) revert ZeroLiquidity();
         if (path == Path.DIRECT && exitPath == ExitPath.BURN) revert BurnNeedsPositionManager();
+        return _execute(abi.encode(uint8(MODE_REHEARSE), abi.encode(p, path, exitPath)), p, path, exitPath);
+    }
+
+    /// @dev Probe an EXISTING position: rehearse removing `p.liquidity` from `tokenId` (owned by the rehearser) with
+    /// the position's real age and the real tokenId, then revert. `report.added0/1` hold the REFERENCE amounts (what a
+    /// fair exit returns at the current price), `returned0/1` what the exit really paid; the haircut is the
+    /// difference. Catches hooks whose behaviour depends on the age of the position or on settings changed since entry.
+    function _probe(RehearseParams memory p, uint256 tokenId) internal returns (ExitReport memory) {
+        if (p.liquidity == 0) revert ZeroLiquidity();
+        return _execute(abi.encode(uint8(MODE_PROBE), abi.encode(p, tokenId)), p, Path.POSITION_MANAGER, ExitPath.DECREASE);
+    }
+
+    function _execute(bytes memory unlockData, RehearseParams memory p, Path path, ExitPath exitPath)
+        private
+        returns (ExitReport memory r)
+    {
         // Fail loudly rather than give a false BLOCK because the caller supplied too little gas.
         uint256 budget = 2 * maxGasPerPhase + 2 * PHASE_OVERHEAD_GAS;
         uint256 need = (budget * 64) / 63 + 100_000;
         if (gasleft() < need) revert InsufficientGas(gasleft(), need);
 
-        bytes memory callData = abi.encodeCall(IPoolManager.unlock, (abi.encode(p, path, exitPath)));
+        bytes memory callData = abi.encodeCall(IPoolManager.unlock, (unlockData));
         _setRehearsing(true);
         (bool ok, bytes memory ret,,) = _boundedCall(address(_pm()), callData, budget);
         _setRehearsing(false);
@@ -83,41 +110,59 @@ abstract contract ExitRehearsal {
         if (ok) revert SimulationDidNotRevert();
         if (ret.length < 4 || bytes4(ret) != Reported.selector) {
             // Failure outside the phase handling (e.g. the whole unlock ran out of gas): blocked, not PASS.
-            r.path = path;
-            r.exitPath = exitPath;
-            r.poolId = p.key.toId();
-            r.hook = address(p.key.hooks);
+            _initReport(r, p, path, exitPath);
             r.outOfGas = true;
-            r.blockNumber = uint64(block.number);
-            r.hookCodeHash = address(p.key.hooks).codehash;
             r.verdict = Verdict.BLOCK_FAILED;
             return r;
         }
-        uint256 expected = abi.encode(r).length;
+        // The report is 26 static words; memory layout == ABI layout, so it is copied word by word (no ABI coder).
+        if (ret.length != 4 + REPORT_WORDS * 32) revert MalformedReport();
         assembly ("memory-safe") {
-            // strip the 4-byte selector so abi.decode sees the struct
-            let len := mload(ret)
-            ret := add(ret, 4)
-            mstore(ret, sub(len, 4))
+            let src := add(ret, 0x24) // skip the length word and the 4-byte error selector
+            for { let i := 0 } lt(i, REPORT_WORDS) { i := add(i, 1) } {
+                mstore(add(r, mul(i, 0x20)), mload(add(src, mul(i, 0x20))))
+            }
         }
-        if (ret.length != expected) revert MalformedReport();
-        r = abi.decode(ret, (ExitReport));
     }
 
-    // ---------------------------------------------------------------- rehearsal callback
-    /// @dev Call from `unlockCallback` when `_isRehearsing()`. Never returns: always reverts with `Reported`.
-    function _rehearsalCallback(bytes calldata data) internal {
-        (RehearseParams memory p, Path path, ExitPath exitPath) = abi.decode(data, (RehearseParams, Path, ExitPath));
-        ExitReport memory r;
+    function _initReport(ExitReport memory r, RehearseParams memory p, Path path, ExitPath exitPath) private view {
         r.path = path;
         r.exitPath = exitPath;
         r.poolId = p.key.toId();
         r.hook = address(p.key.hooks);
         r.blockNumber = uint64(block.number);
         r.hookCodeHash = address(p.key.hooks).codehash;
-        _run(p, path, exitPath, r);
+    }
+
+    // ---------------------------------------------------------------- rehearsal callback
+    /// @dev Call from `unlockCallback` when `_isRehearsing()`. Never returns: always reverts with `Reported`.
+    function _rehearsalCallback(bytes calldata data) internal {
+        (uint8 mode, bytes memory inner) = abi.decode(data, (uint8, bytes));
+        ExitReport memory r;
+        if (mode == MODE_REHEARSE) {
+            (RehearseParams memory p, Path path, ExitPath exitPath) = abi.decode(inner, (RehearseParams, Path, ExitPath));
+            _initReport(r, p, path, exitPath);
+            _run(p, path, exitPath, r);
+        } else {
+            (RehearseParams memory p, uint256 tokenId) = abi.decode(inner, (RehearseParams, uint256));
+            _initReport(r, p, Path.POSITION_MANAGER, ExitPath.DECREASE);
+            _probeRun(p, tokenId, r);
+        }
         r.verdict = _classify(r, DEFAULT_TOLERANCE_BPS);
-        revert Reported(r);
+        _revertWithReport(r);
+    }
+
+    /// @dev revert Reported(r) without the ABI coder: selector, then the 26 words of the struct.
+    function _revertWithReport(ExitReport memory r) private pure {
+        bytes4 sel = Reported.selector;
+        assembly ("memory-safe") {
+            let ptr := mload(0x40)
+            mstore(ptr, sel)
+            for { let i := 0 } lt(i, REPORT_WORDS) { i := add(i, 1) } {
+                mstore(add(add(ptr, 4), mul(i, 0x20)), mload(add(r, mul(i, 0x20))))
+            }
+            revert(ptr, add(4, mul(REPORT_WORDS, 0x20)))
+        }
     }
 
     function _setRehearsing(bool on) private {
@@ -145,32 +190,62 @@ abstract contract ExitRehearsal {
         return Verdict.PASS;
     }
 
+    /// @dev What was measured before the exit, to compare against after it.
+    struct Snap {
+        uint160 price;
+        int256 claims0;
+        int256 claims1;
+        int256 add0; // PositionManager / rehearser delta after the add (0 for a probe)
+        int256 add1;
+        address payer;
+    }
+
+    function _snapClaims(RehearseParams memory p, Snap memory sn) internal view virtual {
+        sn.claims0 = _claims(address(p.key.hooks), p.key.currency0);
+        sn.claims1 = _claims(address(p.key.hooks), p.key.currency1);
+    }
+
+    function _snap(RehearseParams memory p, address payer) private view returns (Snap memory sn) {
+        (sn.price,,,) = _pm().getSlot0(p.key.toId());
+        _snapClaims(p, sn);
+        sn.payer = payer;
+    }
+
     function _run(RehearseParams memory p, Path path, ExitPath exitPath, ExitReport memory r) private {
-        (uint160 priceBefore,,,) = _pm().getSlot0(r.poolId);
-        int256 claims0Before = _claims(address(p.key.hooks), p.key.currency0);
-        int256 claims1Before = _claims(address(p.key.hooks), p.key.currency1);
         // The account whose delta the PoolManager tracks: PositionManager on the PM path, us on the direct path.
-        address payer = path == Path.POSITION_MANAGER ? address(_posm()) : address(this);
+        Snap memory sn = _snap(p, path == Path.POSITION_MANAGER ? address(_posm()) : address(this));
 
         // ---- add
         if (!_add(p, path, r)) return;
         if (path == Path.POSITION_MANAGER) r.tokenId = _posm().nextTokenId() - 1; // MINT bumped the counter
-        int256 add0 = _pm().currencyDelta(payer, p.key.currency0);
-        int256 add1 = _pm().currencyDelta(payer, p.key.currency1);
-        r.added0 = add0 < 0 ? uint256(-add0) : 0;
-        r.added1 = add1 < 0 ? uint256(-add1) : 0;
+        sn.add0 = _pm().currencyDelta(sn.payer, p.key.currency0);
+        sn.add1 = _pm().currencyDelta(sn.payer, p.key.currency1);
+        r.added0 = sn.add0 < 0 ? uint256(-sn.add0) : 0;
+        r.added1 = sn.add1 < 0 ? uint256(-sn.add1) : 0;
 
         // ---- remove
         if (!_remove(p, path, exitPath, r)) return;
+        _measure(p, sn, r);
+    }
+
+    function _probeRun(RehearseParams memory p, uint256 tokenId, ExitReport memory r) private {
+        Snap memory sn = _snap(p, address(_posm()));
+        (, int24 tick,,) = _pm().getSlot0(r.poolId);
+        if (address(exitMath) == address(0)) revert NoExitMath();
+        (r.added0, r.added1) = exitMath.referenceAmounts(sn.price, tick, p.tickLower, p.tickUpper, p.liquidity);
+        r.tokenId = tokenId;
+        if (!_remove(p, Path.POSITION_MANAGER, ExitPath.DECREASE, r)) return;
+        _measure(p, sn, r);
+    }
+
+    /// @dev After a successful exit: what it paid, the hook's cut, whether the price moved, the haircut.
+    function _measure(RehearseParams memory p, Snap memory sn, ExitReport memory r) private view {
         // credit paid out by the remove = net delta after remove minus delta after add
-        int256 ret0 = _pm().currencyDelta(payer, p.key.currency0) - add0;
-        int256 ret1 = _pm().currencyDelta(payer, p.key.currency1) - add1;
+        int256 ret0 = _pm().currencyDelta(sn.payer, p.key.currency0) - sn.add0;
+        int256 ret1 = _pm().currencyDelta(sn.payer, p.key.currency1) - sn.add1;
         r.returned0 = ret0 > 0 ? uint256(ret0) : 0;
         r.returned1 = ret1 > 0 ? uint256(ret1) : 0;
-        r.hookClaims0 = _claims(address(p.key.hooks), p.key.currency0) - claims0Before;
-        r.hookClaims1 = _claims(address(p.key.hooks), p.key.currency1) - claims1Before;
-        (uint160 priceAfter,,,) = _pm().getSlot0(r.poolId);
-        r.priceMoved = priceAfter != priceBefore;
+        _extras(p, sn, r);
 
         r.haircut0 = r.added0 > r.returned0 ? r.added0 - r.returned0 : 0;
         r.haircut1 = r.added1 > r.returned1 ? r.added1 - r.returned1 : 0;
@@ -231,8 +306,7 @@ abstract contract ExitRehearsal {
             bytes memory actions;
             bytes[] memory params = new bytes[](1);
             if (exitPath == ExitPath.BURN) {
-                actions = abi.encodePacked(uint8(Actions.BURN_POSITION));
-                params[0] = abi.encode(tokenId, uint128(0), uint128(0), p.hookData);
+                (actions, params[0]) = _burnCall(tokenId, p.hookData);
             } else {
                 actions = abi.encodePacked(uint8(Actions.DECREASE_LIQUIDITY));
                 params[0] = abi.encode(tokenId, uint256(p.liquidity), uint128(0), uint128(0), p.hookData);
@@ -261,6 +335,25 @@ abstract contract ExitRehearsal {
             ),
             maxGasPerPhase
         );
+    }
+
+    /// @dev BURN_POSITION action + params. Virtual so a rehearser that never burns (the vault) can drop the code.
+    function _burnCall(uint256 tokenId, bytes memory hookData)
+        internal
+        virtual
+        returns (bytes memory actions, bytes memory param)
+    {
+        actions = abi.encodePacked(uint8(Actions.BURN_POSITION));
+        param = abi.encode(tokenId, uint128(0), uint128(0), hookData);
+    }
+
+    /// @dev Extra measurements the public reports carry (hook claims, price move). Virtual: the vault only needs the
+    /// verdict inputs and skips them.
+    function _extras(RehearseParams memory p, Snap memory sn, ExitReport memory r) internal view virtual {
+        r.hookClaims0 = _claims(address(p.key.hooks), p.key.currency0) - sn.claims0;
+        r.hookClaims1 = _claims(address(p.key.hooks), p.key.currency1) - sn.claims1;
+        (uint160 priceAfter,,,) = _pm().getSlot0(r.poolId);
+        r.priceMoved = priceAfter != sn.price;
     }
 
     // ---------------------------------------------------------------- helpers
@@ -292,7 +385,7 @@ abstract contract ExitRehearsal {
     /// own error selector; for any other revert returns the first 4 bytes.
     /// Layout (after the 4-byte error selector): [0x00] address, [0x20] hook fn selector, [0x40] offset(reason),
     /// [0x60] offset(details), [0x80] reason.length, [0xa0] reason bytes.
-    function _innerSelector(bytes memory ret) private pure returns (bytes4 sel) {
+    function _innerSelector(bytes memory ret) internal pure virtual returns (bytes4 sel) {
         if (ret.length < 4) return bytes4(0);
         bytes4 outer;
         assembly ("memory-safe") {

@@ -28,6 +28,13 @@ contract HookInspector {
     uint256 internal constant M_E0 = 0xe0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0;
     uint256 internal constant M_60 = 0x6060606060606060606060606060606060606060606060606060606060606060;
     uint256 internal constant M_F4 = 0xf4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4;
+    uint256 internal constant M_00 = 0;
+    uint256 internal constant M_5B = 0x5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b;
+    uint256 internal constant M_56 = 0x5656565656565656565656565656565656565656565656565656565656565656;
+    uint256 internal constant M_F3 = 0xf3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3;
+    uint256 internal constant M_FD = 0xfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfd;
+    uint256 internal constant M_FE = 0xfefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe;
+    uint256 internal constant M_FF = 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff;
     uint256 internal constant M_F2 = 0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2;
 
     /// @notice Bytecode scan results keyed by codehash. Same codehash => same bytes => same result, so the cache is
@@ -142,6 +149,11 @@ contract HookInspector {
         bool beacon;
         bytes32 head;
         assembly ("memory-safe") {
+            // some byte of (w xor mask) is zero  <=>  some byte of w equals the byte replicated in mask
+            function HAS_ZERO(w_, mask_) -> r {
+                let x := xor(w_, mask_)
+                r := and(and(sub(x, M_01), not(x)), M_80)
+            }
             let ptr := mload(0x40)
             extcodecopy(hook, ptr, 0, size)
             // zero 96 bytes past the end: the last word read and a PUSH32 immediate read near the end see zeros (STOPs)
@@ -151,16 +163,48 @@ contract HookInspector {
             head := mload(ptr)
             let p := ptr
             let end := add(ptr, size)
+            // `live`: can execution reach the current instruction? True at offset 0 and after any JUMPDEST; false after
+            // an opcode that ends straight-line flow (STOP, JUMP, RETURN, REVERT, INVALID, SELFDESTRUCT). A DELEGATECALL
+            // or CALLCODE that is not live can never run (it is compiler data after the last terminator), so it is
+            // ignored; one that is live is a hit. Sound: an executed instruction is reached from offset 0 or from a jump
+            // to a JUMPDEST, with no terminator in between.
+            let live := 1
             for {} lt(p, end) {} {
                 let w := mload(p)
-                // Fast path (SWAR, exact): if no byte of this word is a PUSH opcode (top 3 bits == 011), every byte is
-                // a single-byte opcode, the walk stays aligned across the word, and we only need "does any byte equal
-                // 0xf4 / 0xf2". hasZeroByte(v) = (v - 0x0101..) & ~v & 0x8080.. is exact for "some byte of v is 0".
-                if iszero(and(and(sub(xor(and(w, M_E0), M_60), M_01), not(xor(and(w, M_E0), M_60))), M_80)) {
-                    if and(and(sub(xor(w, M_F4), M_01), not(xor(w, M_F4))), M_80) { dc := 1 }
-                    if and(and(sub(xor(w, M_F2), M_01), not(xor(w, M_F2))), M_80) { cc := 1 }
-                    p := add(p, 0x20)
-                    continue
+                // Fast paths (SWAR, exact). hasZeroByte(v) = (v - 0x0101..) & ~v & 0x8080.. is exact for "some byte of v
+                // is 0", so HAS_ZERO(w, mask) is exact for "some byte of w equals the byte replicated in mask".
+                // A word with no PUSH byte (top 3 bits 011) and no terminator stays aligned and can only turn `live` ON
+                // (via a JUMPDEST). Then:
+                //   - no 0xf4/0xf2 in the word: just apply the JUMPDEST effect and skip the word;
+                //   - 0xf4/0xf2 present but no JUMPDEST: they are hits iff `live` (unchanged through the word).
+                // Anything else goes to the byte walk below.
+                {
+                    let jd := HAS_ZERO(w, M_5B)
+                    if iszero(
+                        or(
+                            or(
+                                or(HAS_ZERO(and(w, M_E0), M_60), HAS_ZERO(w, M_00)),
+                                or(HAS_ZERO(w, M_56), HAS_ZERO(w, M_F3))
+                            ),
+                            or(HAS_ZERO(w, M_FD), or(HAS_ZERO(w, M_FE), HAS_ZERO(w, M_FF)))
+                        )
+                    ) {
+                        let f4 := HAS_ZERO(w, M_F4)
+                        let f2 := HAS_ZERO(w, M_F2)
+                        if iszero(or(f4, f2)) {
+                            if jd { live := 1 }
+                            p := add(p, 0x20)
+                            continue
+                        }
+                        if iszero(jd) {
+                            if live {
+                                if f4 { dc := 1 }
+                                if f2 { cc := 1 }
+                            }
+                            p := add(p, 0x20)
+                            continue
+                        }
+                    }
                 }
                 // Slow path: walk this word's bytes from the register; a PUSH immediate may run past the word, in
                 // which case k > 32 and p carries the remainder into the next iteration.
@@ -168,17 +212,21 @@ contract HookInspector {
                 for {} lt(k, 32) {} {
                     let op := byte(k, w)
                     k := add(k, 1)
-                    if gt(op, 0x5f) {
-                        if lt(op, 0x80) {
-                            // PUSH1 (0x60) .. PUSH32 (0x7f): check PUSH32 immediates, then skip the immediate
-                            if eq(op, 0x7f) {
-                                let imm := mload(add(p, k))
-                                if or(eq(imm, EIP1967_IMPL), or(eq(imm, EIP1967_ADMIN), eq(imm, ZOS_IMPL))) { slot := 1 }
-                                if eq(imm, EIP1967_BEACON) { beacon := 1 }
-                            }
-                            k := add(k, sub(op, 0x5f))
-                            continue
+                    if and(gt(op, 0x5f), lt(op, 0x80)) {
+                        // PUSH1 (0x60) .. PUSH32 (0x7f): check PUSH32 immediates, then skip the immediate
+                        if eq(op, 0x7f) {
+                            let imm := mload(add(p, k))
+                            if or(eq(imm, EIP1967_IMPL), or(eq(imm, EIP1967_ADMIN), eq(imm, ZOS_IMPL))) { slot := 1 }
+                            if eq(imm, EIP1967_BEACON) { beacon := 1 }
                         }
+                        k := add(k, sub(op, 0x5f))
+                        continue
+                    }
+                    if eq(op, 0x5b) { live := 1 }
+                    if or(or(or(iszero(op), eq(op, 0x56)), or(eq(op, 0xf3), eq(op, 0xfd))), or(eq(op, 0xfe), eq(op, 0xff))) {
+                        live := 0
+                    }
+                    if live {
                         if eq(op, 0xf4) { dc := 1 }
                         if eq(op, 0xf2) { cc := 1 }
                     }

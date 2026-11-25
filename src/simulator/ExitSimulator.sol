@@ -16,6 +16,7 @@ import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 
 import {ExitReport, Verdict, Path, ExitPath, RehearseParams} from "../types/ExitReport.sol";
 import {ExitRehearsal} from "./ExitRehearsal.sol";
+import {ExitMath} from "./ExitMath.sol";
 
 /// @title ExitSimulator
 /// @notice Public, stateless rehearsal service (registry, bots, frontends). See ExitRehearsal for the mechanism.
@@ -32,7 +33,7 @@ contract ExitSimulator is ExitRehearsal, IUnlockCallback {
     bytes32 internal constant GUARD_SLOT = keccak256("leadline.simulator.guard");
 
     constructor(IPoolManager _poolManager, IPositionManager _positionManager, uint256 _maxGasPerPhase)
-        ExitRehearsal(_maxGasPerPhase)
+        ExitRehearsal(_maxGasPerPhase, ExitMath(address(0)))
     {
         if (address(_poolManager) == address(0) || address(_positionManager) == address(0) || _maxGasPerPhase == 0) {
             revert ZeroAddress();

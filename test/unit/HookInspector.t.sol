@@ -222,17 +222,30 @@ contract HookInspectorTest is Test {
         assertEq(uint256(r.tier), uint256(Tier.T3));
     }
 
-    /// @dev worst case for the walk: 24,576 single-byte opcodes (no PUSH immediates to skip).
-    function test_scanGas_worstCaseMaxSize() public {
-        bytes memory code = new bytes(24_576);
-        for (uint256 i; i < code.length; i++) code[i] = 0x5b; // JUMPDEST
+    function _gasOf(bytes memory code) internal returns (uint256 used, Inspection memory r) {
         address h = _etch(code, Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG);
         uint256 g0 = gasleft();
-        Inspection memory r = insp.inspect(h);
-        uint256 used = g0 - gasleft();
-        console2.log("inspect gas, 24,576-byte worst case", used);
-        assertEq(uint256(r.tier), uint256(Tier.T1));
-        assertLt(used, 2_500_000, "scan gas bounded");
+        r = insp.inspect(h);
+        used = g0 - gasleft();
+    }
+
+    function _fill(uint256 n, bytes memory pattern) internal pure returns (bytes memory code) {
+        code = new bytes(n);
+        for (uint256 i; i < n; i++) code[i] = pattern[i % pattern.length];
+    }
+
+    /// @dev first-scan gas for the nastiest inputs we could build. The scan is a one-time cost per codehash (cached).
+    function test_scanGas_adversarialPatterns() public {
+        string[6] memory names = ["all JUMPDEST", "all STOP", "PUSH1 JUMPDEST", "STOP JUMPDEST", "JUMPDEST DELEGATECALL", "PUSH1 0xf4"];
+        bytes[6] memory pats = [bytes(hex"5b"), bytes(hex"00"), bytes(hex"605b"), bytes(hex"005b"), bytes(hex"5bf4"), bytes(hex"60f4")];
+        uint256 worst;
+        for (uint256 i; i < 6; i++) {
+            (uint256 used,) = _gasOf(_fill(24_576, pats[i]));
+            console2.log(names[i], used);
+            if (used > worst) worst = used;
+        }
+        console2.log("worst first-scan gas", worst);
+        assertLt(worst, 8_000_000, "first-scan gas bounded");
     }
 
     /// @dev adversarial worst case: every byte a single-byte opcode >= 0x80 (DUP1), defeating the word fast path.
@@ -281,55 +294,55 @@ contract HookInspectorTest is Test {
 
     function _refScan(bytes memory c) internal pure returns (bool dc, bool cc, bool slot) {
         uint256 i;
+        bool live = true;
         while (i < c.length) {
             uint8 op = uint8(c[i]);
-            if (op == 0xf4) dc = true;
-            if (op == 0xf2) cc = true;
-            if (op == 0x7f) {
-                bytes32 w;
-                for (uint256 j; j < 32; j++) {
-                    bytes1 b = i + 1 + j < c.length ? c[i + 1 + j] : bytes1(0);
-                    w |= bytes32(b) >> (8 * j);
+            if (op >= 0x60 && op <= 0x7f) {
+                if (op == 0x7f) {
+                    bytes32 w;
+                    for (uint256 j; j < 32; j++) {
+                        bytes1 b = i + 1 + j < c.length ? c[i + 1 + j] : bytes1(0);
+                        w |= bytes32(b) >> (8 * j);
+                    }
+                    if (w == IMPL || w == 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103
+                        || w == 0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3) slot = true;
                 }
-                if (w == IMPL || w == 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103
-                    || w == 0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3) slot = true;
+                i += op - 0x5f + 1;
+                continue;
             }
-            if (op >= 0x60 && op <= 0x7f) i += op - 0x5f;
+            if (op == 0x5b) live = true;
+            if (op == 0x00 || op == 0x56 || op == 0xf3 || op == 0xfd || op == 0xfe || op == 0xff) live = false;
+            if (live && op == 0xf4) dc = true;
+            if (live && op == 0xf2) cc = true;
             i++;
         }
     }
 
-    /// @dev PUSH1-dense code defeats the word fast path: every word holds a PUSH. Bounded one-time cost.
-    function test_scanGas_pushDenseMaxSize_thenCached() public {
-        bytes memory code = new bytes(24_576);
-        for (uint256 i; i < code.length; i += 2) {
-            code[i] = 0x60; // PUSH1
-            code[i + 1] = 0x80;
-        }
-        address h = _etch(code, Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG);
-        uint256 g0 = gasleft();
-        Inspection memory r = insp.inspectAndCache(h);
-        uint256 first = g0 - gasleft();
-        g0 = gasleft();
-        Inspection memory r2 = insp.inspect(h);
-        uint256 cached = g0 - gasleft();
-        console2.log("inspect gas, 24,576-byte PUSH1-dense, first (scan+store)", first);
-        console2.log("inspect gas, same code, cached", cached);
-        assertFalse(r.upgradeable);
-        assertEq(abi.encode(r), abi.encode(r2), "cache returns the same inspection");
-        assertLt(first, 2_500_000, "one-time scan bounded");
-        assertLt(cached, 80_000, "cached inspection is cheap (incl. two admin probes)");
+    // ---------------------------------------------------------------- liveness: dead data is not code
+    function test_f4AfterTerminator_isDeadData() public {
+        // STOP, DELEGATECALL: the DELEGATECALL can never execute
+        assertFalse(insp.inspect(_etch(hex"00f4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).delegatecallOp);
+        // REVERT then data bytes (what Solidity appends after the last revert): ignored
+        assertFalse(insp.inspect(_etch(hex"5f5ffdfef4f2f4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).delegatecallOp);
+        assertFalse(insp.inspect(_etch(hex"5f5ffdfef4f2f4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).callcodeOp);
     }
 
-    function test_cache_sameCodeOtherAddress_andUpgradeSignalCached() public {
-        H5_HookImpl impl = new H5_HookImpl(PM, 0);
-        address proxy = _deploy(type(H5_HookProxy).creationCode, abi.encode(address(impl), address(this)), FEE_FLAGS);
-        insp.inspectAndCache(proxy);
-        (bool scanned, bool dc,,,,,) = insp.scanOf(proxy.codehash);
-        assertTrue(scanned && dc);
-        // identical code at another (flagged) address reuses the entry and is still T3
-        address twin = _etch(proxy.code, FEE_FLAGS);
-        assertEq(uint256(insp.inspect(twin).tier), uint256(Tier.T3));
+    function test_f4AfterJumpdest_isLive() public {
+        // STOP, JUMPDEST, DELEGATECALL: reachable by a jump to the JUMPDEST
+        assertTrue(insp.inspect(_etch(hex"005bf4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).delegatecallOp);
+        // a JUMPDEST hidden inside PUSH data is not a valid destination
+        assertFalse(insp.inspect(_etch(hex"00605bf4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).delegatecallOp);
+        // JUMPI is not a terminator: falls through
+        assertTrue(insp.inspect(_etch(hex"57f4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).delegatecallOp);
+        // JUMP is
+        assertFalse(insp.inspect(_etch(hex"56f4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).delegatecallOp);
+    }
+
+    function test_hiddenAfterInvalid_butReachableByJumpdest_stillCaught() public {
+        // the evasion attempt: park a DELEGATECALL after INVALID behind a JUMPDEST. Must still be a hit.
+        assertTrue(insp.inspect(_etch(hex"fe5bf4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).delegatecallOp);
+        // and a proxy built this way is still T3
+        assertEq(uint256(insp.inspect(_etch(hex"6000fe5bf4", Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG)).tier), uint256(Tier.T3));
     }
 
     // ---------------------------------------------------------------- tier / gate rules

@@ -21,6 +21,13 @@ contract ExitSimulatorClassifyTest is Test {
         r.haircut0 = added > returned ? added - returned : 0;
     }
 
+    /// @dev ExitRehearsal copies the report as REPORT_WORDS raw words instead of using the ABI coder. This fails if a
+    /// field is added, removed or made dynamic without updating that constant.
+    function test_reportIsExactly26StaticWords() public pure {
+        ExitReport memory r;
+        assertEq(abi.encode(r).length, 26 * 32);
+    }
+
     function test_constructorRejectsZero() public {
         vm.expectRevert(ExitSimulator.ZeroAddress.selector);
         new ExitSimulator(IPoolManager(address(0)), IPositionManager(address(2)), 1);

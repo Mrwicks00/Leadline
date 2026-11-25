@@ -59,6 +59,23 @@ Order of work: `docs/BUILD_ORDER.md`.
 | 27 | RPC key in `.env` for more fuzz runs | todo | **Owner action.** Public RPC limited fuzz to 8 runs |
 | 28 | Funded deployer key in `.env` for Unichain Sepolia | todo | **Owner action.** Needed for task 14 |
 
+## I. Limit fixes (added 2026-11-25, owner OK: fix all 11 limits from the Phase 5 list, in order)
+Label = honest outcome: CLOSE (fully fixable), REDUCE (bounded, not zero), SAFE-SIDE (only blocks good hooks).
+| # | Limit | Status | Plan |
+|---|---|---|---|
+| 29 | L1 Hook turns bad after entry (age-based charges, admin flips) — REDUCE | done | Probe the real, aged position (rehearse its exit as the vault, then revert); quarantine on fail; new money only enters when every position has a fresh probe; first-tranche cap + probation; per-pool cap 25% |
+| 40 | L12 (new) Hook recognises the caller by `tx.origin` (known curator/keeper) and is honest only to them — REDUCE | todo | Found while building L1. Entry rehearsals and probes are sent by known addresses; depositors' withdrawals come from others. Plan: L2+L3 post-checks turn a silent fee into a blocked/earmarked slice; test an OriginAware hook (task 24 companion); consider making the vault call itself from varying origins is impossible, so stay with detection at withdraw time |
+| 30 | L2 One stuck position blocks every withdrawal — CLOSE | todo | Per-position isolated exits; blocked slices become claims (earmarked liquidity) redeemable later |
+| 31 | L3 Partial deposit/withdraw amounts never rehearsed — CLOSE | todo | Post-condition checks on the real op: actual vs expected at the same instant (no spot pricing) |
+| 32 | L4 Curator picks poor-but-safe pools — REDUCE | todo | Owner-approved pool allowlist; curator only chooses amounts/timing inside it |
+| 33 | L5 Hook recognises the public simulator (H2) — REDUCE | todo | Public rehearsals funded by a PoolManager borrow (reverted) + one-off rehearser address; full fix for third parties stays task 10 (deferred) |
+| 34 | L6 Registry tests one standard shape — REDUCE | todo | Several canonical shapes recorded per pool; worst one wins |
+| 35 | L7 PASS stays valid ~150 blocks — REDUCE | todo | Short default window; adapter takes its own max age |
+| 36 | L8 Lender valuation reverts when a hook turns bad — CLOSE | todo | Add non-reverting `tryQuote` so lenders can handle it; keep fail-closed `quoteProtocolFees` |
+| 37 | L9 Safe hooks blocked as proxies — SAFE-SIDE | todo | Measure on real hooks in Phase 7; add a vault-owner codehash override only if real hooks are wrongly blocked |
+| 38 | L10 Hooks that pull tokens from the sender — REDUCE | todo | Same funding fix as L5 |
+| 39 | L11 Extreme-price pools read BLOCK — CLOSE | todo | Size the canonical liquidity from the pool price so amounts always fit |
+
 ## G. Verify before coding
 | # | Task | Status | Notes |
 |---|---|---|---|

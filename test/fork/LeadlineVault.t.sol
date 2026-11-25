@@ -18,6 +18,7 @@ import {ForkBase, ForkToken} from "./ForkBase.sol";
 import {LeadlineVaultHook} from "../../src/vault/LeadlineVaultHook.sol";
 import {LeadlineShares} from "../../src/vault/LeadlineShares.sol";
 import {HookInspector} from "../../src/inspector/HookInspector.sol";
+import {ExitMath} from "../../src/simulator/ExitMath.sol";
 import {Verdict} from "../../src/types/ExitReport.sol";
 import {Tier} from "../../src/types/Inspection.sol";
 
@@ -28,6 +29,8 @@ import {BurnOnlyLockHook} from "../mocks/hooks/BurnOnlyLockHook.sol";
 import {H4_TimeBomb} from "../mocks/hooks/hostile/H4_TimeBomb.sol";
 import {H5_HookProxy, H5_HookImpl} from "../mocks/hooks/hostile/H5_UpgradeableHook.sol";
 import {H6_GasGriefer} from "../mocks/hooks/hostile/H6_GasGriefer.sol";
+import {H8_AgeGated} from "../mocks/hooks/hostile/H8_AgeGated.sol";
+import {H9_AdminFlip} from "../mocks/hooks/hostile/H9_AdminFlip.sol";
 
 /// @notice LeadlineVaultHook on a Unichain Sepolia fork (real PoolManager + PositionManager).
 contract LeadlineVaultTest is ForkBase {
@@ -36,6 +39,8 @@ contract LeadlineVaultTest is ForkBase {
 
     PoolSwapTest constant SWAP = PoolSwapTest(0x9140a78c1A137c7fF1c151EC8231272aF78a99A4);
     address constant PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
+    uint160 constant FLAGS_AGE =
+        Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.AFTER_REMOVE_LIQUIDITY_FLAG | Hooks.AFTER_REMOVE_LIQUIDITY_RETURNS_DELTA_FLAG;
     uint160 constant VAULT_FLAGS =
         Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG;
     int24 constant TL = -1200;
@@ -45,6 +50,7 @@ contract LeadlineVaultTest is ForkBase {
     uint32 constant MIN_BLOCKS = 2;
 
     HookInspector insp;
+    ExitMath exitMath;
     LeadlineVaultHook vault;
     LeadlineShares shares;
     PoolKey home;
@@ -57,6 +63,7 @@ contract LeadlineVaultTest is ForkBase {
     function setUp() public {
         _forkSetUp();
         insp = new HookInspector();
+        exitMath = new ExitMath();
         vault = _deployVault(Currency.wrap(address(tokenA)), Currency.wrap(address(tokenB)));
         shares = vault.shares();
         home = PoolKey(Currency.wrap(address(tokenA)), Currency.wrap(address(tokenB)), 3000, 60, IHooks(address(vault)));
@@ -73,6 +80,7 @@ contract LeadlineVaultTest is ForkBase {
             poolManager: PM,
             positionManager: POSM,
             inspector: insp,
+            exitMath: exitMath,
             currency0: c0,
             currency1: c1,
             owner: owner_,
@@ -80,12 +88,31 @@ contract LeadlineVaultTest is ForkBase {
             maxGasPerPhase: 2_000_000,
             toleranceBps: 1,
             t2CapBps: 50,
-            maxPositionBps: 6000,
+            maxPositionBps: 2500,
+            firstTrancheBps: 2000,
+            probationBlocks: 100,
+            probeMaxAge: 300,
             slippageBps: 10,
             minBlocksBetweenEntries: MIN_BLOCKS,
             name: "Leadline Vault A/B",
             symbol: "LLV"
         });
+    }
+
+    /// @dev a second vault (same pair) with a custom config, funded by alice, home pool initialised.
+    function _vaultWith(LeadlineVaultHook.Config memory c) internal returns (LeadlineVaultHook v, PoolKey memory k) {
+        v = LeadlineVaultHook(payable(_deployHook(type(LeadlineVaultHook).creationCode, abi.encode(c), VAULT_FLAGS)));
+        k = PoolKey(c.currency0, c.currency1, 3000, 60, IHooks(address(v)));
+        PM.initialize(k, SQRT_PRICE_1_1);
+        for (uint256 i; i < 3; i++) {
+            address u = i == 0 ? alice : i == 1 ? bob : eve;
+            vm.startPrank(u);
+            tokenA.approve(address(v), type(uint256).max);
+            tokenB.approve(address(v), type(uint256).max);
+            vm.stopPrank();
+        }
+        vm.prank(alice);
+        v.deposit(0, SEED, SEED, alice);
     }
 
     function _deployVault(Currency c0, Currency c1) internal returns (LeadlineVaultHook) {
@@ -138,7 +165,7 @@ contract LeadlineVaultTest is ForkBase {
         r = new uint256[](n + 2);
         uint256 s = shares.totalSupply();
         for (uint256 i; i < n; i++) {
-            (,, uint128 liq,,) = vault.positionAt(i);
+            (,, uint128 liq,,,,) = vault.positionAt(i);
             r[i] = (uint256(liq) * 1e18) / s;
         }
         (uint256 i0, uint256 i1) = vault.idleBalances();
@@ -191,7 +218,7 @@ contract LeadlineVaultTest is ForkBase {
         uint256 g0 = gasleft();
         uint256 idx = _enter(home, L);
         console2.log("V-03 enter (inspect + rehearse as vault + real mint), gas", g0 - gasleft());
-        (, uint256 tokenId, uint128 liq, uint256 b0, uint256 b1) = vault.positionAt(idx);
+        (, uint256 tokenId, uint128 liq, uint256 b0, uint256 b1,,) = vault.positionAt(idx);
         assertEq(liq, L);
         assertEq(POSM.getPositionLiquidity(tokenId), L);
         assertGt(b0, 0);
@@ -203,7 +230,7 @@ contract LeadlineVaultTest is ForkBase {
         PoolKey memory k = _hookPool(type(NormalHook).creationCode, abi.encode(PM), FLAGS_NORMAL);
         (uint256 i0, uint256 i1) = vault.idleBalances();
         uint256 idx = _enter(k, L);
-        (,,, uint256 b0, uint256 b1) = vault.positionAt(idx);
+        (,,, uint256 b0, uint256 b1,,) = vault.positionAt(idx);
         (uint256 j0, uint256 j1) = vault.idleBalances();
         assertEq(i0 - j0, b0, "book = actual cost");
         assertEq(i1 - j1, b1);
@@ -468,6 +495,198 @@ contract LeadlineVaultTest is ForkBase {
         vm.expectRevert(LeadlineVaultHook.BadValue.selector);
         v2.deposit{value: 1}(1e18, type(uint256).max, type(uint256).max, bob); // no native leg in this pair
         vm.stopPrank();
+    }
+
+    // ================================================================ limit 1: a hook that turns bad after entry
+    function _probeCfg(uint16 first, uint16 max_, uint32 probation, uint32 maxAge)
+        internal
+        view
+        returns (LeadlineVaultHook.Config memory c)
+    {
+        c = _config(Currency.wrap(address(tokenA)), Currency.wrap(address(tokenB)));
+        c.firstTrancheBps = first;
+        c.maxPositionBps = max_;
+        c.probationBlocks = probation;
+        c.probeMaxAge = maxAge;
+        c.minBlocksBetweenEntries = 0;
+    }
+
+    function _enterIn(LeadlineVaultHook v, PoolKey memory k, uint128 liq) internal returns (uint256) {
+        vm.prank(curator);
+        return v.enter(k, TL, TU, liq, "");
+    }
+
+    function _state(LeadlineVaultHook v, uint256 i) internal view returns (uint64 lastProbe, bool quarantined, uint128 liq) {
+        (,, liq,,, lastProbe, quarantined) = v.positionAt(i);
+    }
+
+    /// @dev age-based charge: the entry rehearsal (age 0) is honest, the real aged position is not. The probe sees it.
+    function test_L1_ageGatedHook_probeCatchesWhatEntryCannot() public {
+        (LeadlineVaultHook v,) = _vaultWith(_probeCfg(2000, 2500, 100, 30));
+        PoolKey memory k = _hookPool(type(H8_AgeGated).creationCode, abi.encode(PM, 1000, 50), FLAGS_AGE);
+        uint256 idx = _enterIn(v, k, L); // admitted: rehearsal is add+remove in one block => honest
+        (, bool q0,) = _state(v, idx);
+        assertFalse(q0);
+
+        vm.roll(block.number + 60); // the position is now older than the hook's 50-block threshold
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ProbeStale.selector, 0)); // 60 > probeMaxAge 30
+        v.deposit(1e17, type(uint256).max, type(uint256).max, bob);
+
+        uint256 g0 = gasleft();
+        vm.prank(eve); // anyone can probe
+        Verdict verdict = v.probe(idx);
+        console2.log("probe gas (1 position)", g0 - gasleft());
+        assertEq(uint256(verdict), uint256(Verdict.BLOCK_FEE), "the aged position's real exit is charged");
+        (uint64 lp, bool q,) = _state(v, idx);
+        assertTrue(q, "quarantined");
+        assertEq(lp, block.number);
+
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.Quarantined.selector, 0));
+        v.deposit(1e17, type(uint256).max, type(uint256).max, bob); // new depositors are kept out
+
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.Quarantined.selector, 0));
+        v.enter(k, TL, TU, L / 4, ""); // and no more money goes to that pool (or any pool) meanwhile
+    }
+
+    /// @dev the damage that can still happen is bounded by the first tranche times the hook's fee.
+    function test_L1_lossBoundedByFirstTrancheTimesFee() public {
+        (LeadlineVaultHook v,) = _vaultWith(_probeCfg(2000, 2500, 100, 30));
+        PoolKey memory k = _hookPool(type(H8_AgeGated).creationCode, abi.encode(PM, 1000, 50), FLAGS_AGE);
+        _enterIn(v, k, L);
+        (uint256 b0, uint256 b1) = _bookOf(v, 0);
+        vm.roll(block.number + 60);
+        v.probe(0);
+        uint256 before_ = _value(alice);
+        uint256 s = v.shares().balanceOf(alice);
+        vm.prank(alice);
+        v.withdraw(s, 0, 0, alice);
+        uint256 got = _value(alice) - before_;
+        uint256 total = 2 * SEED;
+        uint256 loss = total - got;
+        console2.log("TVL / position / loss", total, b0 + b1, loss);
+        assertApproxEqRel(loss, (b0 + b1) / 10, 0.01e18, "the fee really hit that slice (10%)");
+        assertLe(loss * 10_000, total * 2000 * 1000 / 10_000 + total / 100, "loss <= first tranche (20%) x fee (10%)");
+    }
+
+    function _bookOf(LeadlineVaultHook v, uint256 i) internal view returns (uint256 b0, uint256 b1) {
+        (,,, b0, b1,,) = v.positionAt(i);
+    }
+
+    /// @dev an owner flips an exit fee on after entry (no proxy, no delegatecall): the probe sees it; flipping back heals.
+    function test_L1_adminFlip_quarantinedThenHeals() public {
+        (LeadlineVaultHook v,) = _vaultWith(_probeCfg(2000, 2500, 100, 30));
+        address h = _deployHook(type(H9_AdminFlip).creationCode, abi.encode(PM, address(this)), FLAGS_FEE);
+        PoolKey memory k = _pool(h, false);
+        uint256 idx = _enterIn(v, k, L);
+        assertEq(uint256(v.probe(idx)), uint256(Verdict.PASS));
+
+        H9_AdminFlip(h).setFee(2000);
+        vm.roll(block.number + 1);
+        assertEq(uint256(v.probe(idx)), uint256(Verdict.BLOCK_FEE));
+        (, bool q,) = _state(v, idx);
+        assertTrue(q);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.Quarantined.selector, 0));
+        v.deposit(1e17, type(uint256).max, type(uint256).max, bob);
+
+        H9_AdminFlip(h).setFee(0);
+        vm.roll(block.number + 1);
+        assertEq(uint256(v.probe(idx)), uint256(Verdict.PASS));
+        (, q,) = _state(v, idx);
+        assertFalse(q, "a passing probe clears the quarantine");
+        vm.prank(bob);
+        v.deposit(1e17, type(uint256).max, type(uint256).max, bob);
+    }
+
+    function test_L1_timeBomb_afterTrigger_probeQuarantines() public {
+        (LeadlineVaultHook v,) = _vaultWith(_probeCfg(2000, 2500, 100, 30));
+        uint256 bomb = block.number + 20;
+        PoolKey memory k = _hookPool(type(H4_TimeBomb).creationCode, abi.encode(PM, 500, bomb), FLAGS_FEE);
+        uint256 idx = _enterIn(v, k, L);
+        vm.roll(bomb + 1);
+        assertEq(uint256(v.probe(idx)), uint256(Verdict.BLOCK_FEE));
+        (, bool q,) = _state(v, idx);
+        assertTrue(q);
+    }
+
+    function test_L1_healthyPosition_probePassesAndRefreshes() public {
+        (LeadlineVaultHook v, PoolKey memory home2) = _vaultWith(_probeCfg(2000, 2500, 100, 30));
+        uint256 idx = _enterIn(v, home2, L);
+        vm.roll(block.number + 25);
+        (uint64 lp0,,) = _state(v, idx);
+        vm.prank(eve);
+        assertEq(uint256(v.probe(idx)), uint256(Verdict.PASS));
+        (uint64 lp1, bool q,) = _state(v, idx);
+        assertGt(lp1, lp0);
+        assertFalse(q);
+        vm.roll(block.number + 25); // still within 30 of the probe, though 50 after entry
+        vm.prank(bob);
+        v.deposit(1e17, type(uint256).max, type(uint256).max, bob);
+        vm.roll(block.number + 31);
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ProbeStale.selector, 0));
+        v.deposit(1e17, type(uint256).max, type(uint256).max, bob);
+        vm.expectRevert(LeadlineVaultHook.BadIndex.selector);
+        v.probe(7);
+    }
+
+    /// @dev the probe's reference amounts are right at every position of the price relative to the range.
+    function test_L1_probeReference_exactInAndOutOfRange() public {
+        (LeadlineVaultHook v, PoolKey memory home2) = _vaultWith(_probeCfg(2500, 2500, 100, 1000));
+        vm.startPrank(curator);
+        v.enter(home2, -1200, 1200, 1e20, ""); // in range
+        v.enter(home2, 600, 1800, 1e20, ""); // above price: token0 only
+        v.enter(home2, -1800, -600, 1e20, ""); // below price: token1 only
+        vm.stopPrank();
+        for (uint256 i; i < 3; i++) assertEq(uint256(v.probe(i)), uint256(Verdict.PASS), "at price 1");
+        _swap(eve, home2, true, -int256(3e18)); // price moves down into the third range
+        for (uint256 i; i < 3; i++) assertEq(uint256(v.probe(i)), uint256(Verdict.PASS), "after the price moved");
+        _swap(eve, home2, false, -int256(9e18)); // and up through the second
+        for (uint256 i; i < 3; i++) assertEq(uint256(v.probe(i)), uint256(Verdict.PASS), "after it moved up");
+    }
+
+    // ---------------------------------------------------------------- first tranche + probation
+    function test_L1_firstTranche_thenSeasonedCap() public {
+        (LeadlineVaultHook v, PoolKey memory home2) = _vaultWith(_probeCfg(1000, 2500, 100, 1000));
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
+        v.enter(home2, TL, TU, L, ""); // ~11.6% > first tranche 10%
+
+        _enterIn(v, home2, 1.5e20); // ~8.7%: ok
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
+        v.enter(home2, TL, TU, 1e20, ""); // total ~14.5% > 10%, position not yet seasoned
+
+        vm.roll(block.number + 99); // 1 block short of probation
+        v.probe(0);
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
+        v.enter(home2, TL, TU, 1e20, ""); // probe was before probation ended => not seasoned
+
+        vm.roll(block.number + 1);
+        v.probe(0); // after probation ends, and it passes
+        _enterIn(v, home2, 1e20); // seasoned: cap is now 25% => ok (~14.5%)
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
+        v.enter(home2, TL, TU, 2e20, ""); // ~14.5% + 11.6% > 25%
+    }
+
+    function test_L1_quarantinedPositionDoesNotSeason() public {
+        (LeadlineVaultHook v,) = _vaultWith(_probeCfg(1000, 2500, 100, 1000));
+        address h = _deployHook(type(H9_AdminFlip).creationCode, abi.encode(PM, address(this)), FLAGS_FEE);
+        PoolKey memory k = _pool(h, false);
+        _enterIn(v, k, 1.5e20);
+        H9_AdminFlip(h).setFee(1000);
+        vm.roll(block.number + 100);
+        assertEq(uint256(v.probe(0)), uint256(Verdict.BLOCK_FEE));
+        H9_AdminFlip(h).setFee(0);
+        // quarantined until a passing probe; even then it needs a probe AFTER probation => fresh probe now clears it
+        vm.roll(block.number + 1);
+        assertEq(uint256(v.probe(0)), uint256(Verdict.PASS));
+        _enterIn(v, k, 1e20); // seasoned (probe passed after probation): larger cap applies
     }
 
     // ================================================================ native ETH vault
