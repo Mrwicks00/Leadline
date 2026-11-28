@@ -3,8 +3,10 @@ pragma solidity ^0.8.26;
 
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ExitSimulator} from "../simulator/ExitSimulator.sol";
 import {HookInspector} from "../inspector/HookInspector.sol";
 import {ExitReport, Verdict, RehearseParams} from "../types/ExitReport.sol";
@@ -25,8 +27,13 @@ import {RegistryVerdict, StoredVerdict} from "../types/Record.sol";
 /// - No owner, no admin: configuration is immutable.
 contract VerdictRegistry {
     using PoolIdLibrary for PoolKey;
+    using StateLibrary for IPoolManager;
 
     uint128 public constant CANONICAL_LIQUIDITY = 1e18;
+    /// @notice Number of standard shapes every pool is rehearsed in (see `canonicalShapes`). The verdict is the worst.
+    uint256 public constant SHAPES = 4;
+    uint128 internal constant SMALL_LIQUIDITY = 1e12;
+    uint128 internal constant LARGE_LIQUIDITY = 1e21;
 
     ExitSimulator public immutable simulator;
     HookInspector public immutable inspector;
@@ -38,7 +45,10 @@ contract VerdictRegistry {
     uint256 public immutable t2CapBps;
 
     mapping(PoolId => mapping(bytes32 paramsHash => StoredVerdict)) private _records;
+    /// @notice Hash of shape 0 (full range, 1e18, empty hookData), the original canonical record.
     mapping(PoolId => bytes32) public canonicalHashOf;
+    /// @dev Latest recorded hash for each standard shape (shape 1 follows the price, so its hash changes).
+    mapping(PoolId => mapping(uint256 => bytes32)) private _shapeHash;
 
     error Reentrancy();
     error ZeroAddress();
@@ -92,9 +102,14 @@ contract VerdictRegistry {
     }
 
     // ---------------------------------------------------------------- write
-    /// @notice Record the canonical rehearsal for `key` (full range, empty hookData).
-    function recordCanonical(PoolKey calldata key) external nonReentrant returns (RegistryVerdict) {
-        return _record(canonicalParams(key));
+    /// @notice Record ALL standard shapes for `key` (full range, narrow band at the price, small and large size).
+    /// Returns the worst verdict. Gas grows with the number of shapes: call with plenty.
+    function recordCanonical(PoolKey calldata key) external nonReentrant returns (RegistryVerdict worst) {
+        RehearseParams[4] memory shapes = canonicalShapes(key);
+        for (uint256 i; i < SHAPES; i++) {
+            RegistryVerdict v = _record(shapes[i]);
+            if (i == 0 || _rank(v) > _rank(worst)) worst = v;
+        }
     }
 
     /// @notice Record a rehearsal with caller-chosen parameters. Stored under its own `paramsHash`; becomes the
@@ -127,8 +142,15 @@ contract VerdictRegistry {
             hook: address(p.key.hooks),
             hookCodeHash: ins.codeHash
         });
-        bool canonical = h == paramsHash(canonicalParams(p.key));
-        if (canonical) canonicalHashOf[id] = h;
+        bool canonical;
+        RehearseParams[4] memory shapes = canonicalShapes(p.key);
+        for (uint256 i; i < SHAPES; i++) {
+            if (h == paramsHash(shapes[i])) {
+                _shapeHash[id][i] = h;
+                canonical = true;
+                if (i == 0) canonicalHashOf[id] = h;
+            }
+        }
 
         emit Recorded(id, h, address(p.key.hooks), v, ins.tier, uint16(bps), canonical, msg.sender);
         emit ReportsPublished(id, h, dec, burn);
@@ -137,12 +159,34 @@ contract VerdictRegistry {
     // ---------------------------------------------------------------- read
     /// @notice Canonical verdict with the default freshness window. UNVERIFIED if never recorded or stale.
     function latest(PoolId id) external view returns (RegistryVerdict verdict, StoredVerdict memory rec) {
-        return verdictOf(id, canonicalHashOf[id], defaultMaxAge);
+        return _worst(id, defaultMaxAge);
     }
 
     /// @notice Canonical verdict with the caller's own freshness window (`maxAge` blocks; 0 = same block only).
     function latest(PoolId id, uint64 maxAge) external view returns (RegistryVerdict verdict, StoredVerdict memory rec) {
-        return verdictOf(id, canonicalHashOf[id], maxAge);
+        return _worst(id, maxAge);
+    }
+
+    /// @dev Worst verdict across the standard shapes. If ANY shape is missing or stale the answer is UNVERIFIED: a
+    /// pool is only reported safe when every shape was rehearsed recently.
+    function _worst(PoolId id, uint64 maxAge) private view returns (RegistryVerdict worst, StoredVerdict memory rec) {
+        for (uint256 i; i < SHAPES; i++) {
+            (RegistryVerdict v, StoredVerdict memory r) = verdictOf(id, _shapeHash[id][i], maxAge);
+            if (v == RegistryVerdict.UNVERIFIED) return (v, r);
+            if (i == 0 || _rank(v) > _rank(worst)) {
+                worst = v;
+                rec = r;
+            }
+        }
+    }
+
+    function _rank(RegistryVerdict v) private pure returns (uint256) {
+        if (v == RegistryVerdict.PASS) return 0;
+        if (v == RegistryVerdict.BLOCK_FEE) return 1;
+        if (v == RegistryVerdict.BLOCK_RISK) return 2;
+        if (v == RegistryVerdict.BLOCK_LOCK) return 3;
+        if (v == RegistryVerdict.BLOCK_FAILED) return 4;
+        return 5; // BLOCK_ADD
     }
 
     /// @notice Verdict recorded for specific rehearsal parameters.
@@ -186,6 +230,28 @@ contract VerdictRegistry {
         p.tickLower = TickMath.minUsableTick(key.tickSpacing);
         p.tickUpper = TickMath.maxUsableTick(key.tickSpacing);
         p.liquidity = CANONICAL_LIQUIDITY;
+    }
+
+    /// @notice The standard shapes: 0 full range 1e18 (= `canonicalParams`); 1 a narrow band (1 spacing either side of the
+    /// current price) at 1e18; 2 full range, small size; 3 full range, large size. A hook that charges only some ranges
+    /// or sizes is caught if it charges any of these; the worst shape decides. (hookData still can't be enumerated.)
+    function canonicalShapes(PoolKey memory key) public view returns (RehearseParams[4] memory s) {
+        s[0] = canonicalParams(key);
+        s[1] = canonicalParams(key);
+        (, int24 tick,,) = simulator.poolManager().getSlot0(key.toId());
+        int24 sp = key.tickSpacing;
+        int24 base = (tick / sp) * sp;
+        if (tick < 0 && tick % sp != 0) base -= sp; // floor
+        int24 lo = base - sp;
+        int24 hi = base + 2 * sp;
+        int24 minT = TickMath.minUsableTick(sp);
+        int24 maxT = TickMath.maxUsableTick(sp);
+        s[1].tickLower = lo < minT ? minT : lo;
+        s[1].tickUpper = hi > maxT ? maxT : hi;
+        s[2] = canonicalParams(key);
+        s[2].liquidity = SMALL_LIQUIDITY;
+        s[3] = canonicalParams(key);
+        s[3].liquidity = LARGE_LIQUIDITY;
     }
 
     /// @notice Identifies the rehearsal parameters (not the pool: records are already per pool).

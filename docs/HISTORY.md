@@ -97,3 +97,6 @@ Shipped: owner allowlist (`approvedPool`, `setPoolApproved`, `PoolNotApproved`),
 
 ## 2026-11-28 — L5 + L10 (tasks 33, 38)
 Shipped: `Rehearser` implementation + clone factory use in ExitSimulator, `_fund` hook in ExitRehearsal, H12 mock, 4 new fork tests (RehearserFork); H1/H2 proof tests updated. 173 tests pass; removing the borrow fails the funded-pull test. Vault unchanged (23,459 B). Next: task 34 (L6) on owner's go.
+
+## 2026-11-28 — L6 (task 34)
+Shipped: `canonicalShapes`, per-shape hashes, worst-wins `latest`, 2 new registry tests + one updated. 175 tests pass; limiting `_worst` to one shape fails the new test. Next: task 35 (L7) on owner's go.

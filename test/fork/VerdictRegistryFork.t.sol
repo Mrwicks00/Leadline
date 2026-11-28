@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
+import {H11_PartialAware} from "../mocks/hooks/hostile/H11_PartialAware.sol";
 import {console2} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -218,8 +219,39 @@ contract VerdictRegistryForkTest is ForkBase {
         vm.prank(alice);
         reg.record(reg.canonicalParams(k));
         (RegistryVerdict v,) = _latest(k);
-        assertEq(uint256(v), uint256(RegistryVerdict.PASS));
+        assertEq(uint256(v), uint256(RegistryVerdict.UNVERIFIED), "one shape is not enough (L6): the others are missing");
         assertEq(reg.canonicalHashOf(k.toId()), reg.paramsHash(reg.canonicalParams(k)));
+        reg.recordCanonical(k);
+        (v,) = _latest(k);
+        assertEq(uint256(v), uint256(RegistryVerdict.PASS));
+    }
+
+    // ---- limit 6 (task 34): several standard shapes, worst wins
+    function test_L6_shapes_areDistinct() public {
+        PoolKey memory k = _pool(_normal(), false);
+        reg.recordCanonical(k);
+        RehearseParams[4] memory sh = reg.canonicalShapes(k);
+        for (uint256 i; i < 4; i++) {
+            for (uint256 j = i + 1; j < 4; j++) assertTrue(reg.paramsHash(sh[i]) != reg.paramsHash(sh[j]), "distinct");
+            (RegistryVerdict v,) = reg.verdictOf(k.toId(), reg.paramsHash(sh[i]), MAX_AGE);
+            assertEq(uint256(v), uint256(RegistryVerdict.PASS), "every shape recorded");
+        }
+    }
+
+    function test_L6_hookThatChargesOnlySmallSizes_isCaughtByWorstShape() public {
+        // honest at 1e18 (the old single canonical shape), 5% exit charge below 1e15
+        uint160 flags = Hooks.AFTER_ADD_LIQUIDITY_FLAG | Hooks.AFTER_ADD_LIQUIDITY_RETURNS_DELTA_FLAG
+            | Hooks.AFTER_REMOVE_LIQUIDITY_FLAG | Hooks.AFTER_REMOVE_LIQUIDITY_RETURNS_DELTA_FLAG;
+        address h = _deployHook(type(H11_PartialAware).creationCode, abi.encode(PM, uint128(1e15), 0, 500, address(1)), flags);
+        PoolKey memory k = _pool(h, false);
+        (RegistryVerdict one,) = reg.verdictOf(k.toId(), reg.paramsHash(reg.canonicalParams(k)), MAX_AGE);
+        reg.record(reg.canonicalParams(k));
+        (one,) = reg.verdictOf(k.toId(), reg.paramsHash(reg.canonicalParams(k)), MAX_AGE);
+        assertEq(uint256(one), uint256(RegistryVerdict.PASS), "the single standard shape alone is fooled");
+        RegistryVerdict worst = reg.recordCanonical(k);
+        assertEq(uint256(worst), uint256(RegistryVerdict.BLOCK_FEE), "the small shape exposes the charge");
+        (RegistryVerdict v,) = _latest(k);
+        assertEq(uint256(v), uint256(RegistryVerdict.BLOCK_FEE), "worst shape wins");
     }
 
     function test_permissionless_anyoneCanRecord_eventsEmitted() public {

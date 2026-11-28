@@ -61,3 +61,6 @@ A curator can no longer send money to a pool the owner has not approved. Still s
 ## Update 2026-11-28 — public rehearsals (L5, L10)
 - H2/H1 whitelisting the public simulator no longer works. Still stated: a hook can recognise "a fresh minimal-proxy contract" or any caller kind; the registry's verdict is for a caller of that kind, not for a specific third party (task 10 would be needed for that).
 - Funding is capped by what the PoolManager holds of each token; with none, a pulling hook reads BLOCK_ADD (safe side). A hook that wants the actor's balance to look a certain way can still be gamed.
+
+## Update 2026-11-28 — registry shapes (L6)
+A hook that charges only certain ranges or sizes is caught if it charges in any of the four shapes (tested with H11 on small sizes). Still stated: other shapes (a range far from the price, sizes between the tested ones) and hookData-dependent behaviour (H3) are not enumerated; the narrow shape follows the price at record time.
