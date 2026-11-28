@@ -374,18 +374,18 @@ contract ProofForkTest is Test {
         ExitReport memory viaPm = _pm(k);
         _log("H1 direct", direct);
         _log("H1 PM", viaPm);
-        assertEq(uint256(direct.verdict), uint256(Verdict.PASS), "H1 evades the direct path");
+        assertEq(uint256(direct.verdict), uint256(Verdict.BLOCK_FEE), "H1 now caught on the direct path too (L5: sender is a one-off rehearser)");
         assertEq(uint256(viaPm.verdict), uint256(Verdict.BLOCK_FEE), "H1 caught on the PositionManager path");
     }
 
-    function test_H2_lockerAware_evadesPositionManagerPath() public {
+    function test_H2_lockerAware_nowCaughtByOneOffRehearser() public {
         address h = _deployHook(type(H2_LockerAware).creationCode, abi.encode(PM, FEE_BPS, address(sim)), _flagsFee());
         PoolKey memory k = _pool(h, false);
         ExitReport memory viaPm = _pm(k);
         ExitReport memory direct = _sim(k, Path.DIRECT, "");
         _log("H2 PM", viaPm);
-        assertEq(uint256(viaPm.verdict), uint256(Verdict.PASS), "H2 NOT caught: msgSender()==simulator");
-        assertEq(uint256(direct.verdict), uint256(Verdict.PASS), "H2 NOT caught on direct either");
+        assertEq(uint256(viaPm.verdict), uint256(Verdict.BLOCK_FEE), "H2 caught (L5): the actor is a fresh one-off rehearser, not the whitelisted simulator");
+        assertEq(uint256(direct.verdict), uint256(Verdict.BLOCK_FEE), "H2 caught on direct too");
         // ...but a real user (this contract) pays the fee through the very same PositionManager path
         uint256 id = _realMint(k, LIQ);
         (, uint256 got1) = _realExit(k, id, LIQ, "");

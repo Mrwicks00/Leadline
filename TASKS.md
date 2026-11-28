@@ -68,12 +68,12 @@ Label = honest outcome: CLOSE (fully fixable), REDUCE (bounded, not zero), SAFE-
 | 30 | L2 One stuck position blocks every withdrawal — CLOSE | done | Per-position isolated exits; blocked slices become claims (earmarked liquidity) redeemable later. Done 2026-11-25 (with the engine split that made it fit). |
 | 31 | L3 Partial deposit/withdraw amounts never rehearsed — CLOSE | done | Every real INCREASE/DECREASE slice is checked against the same-instant reference at its own size (deposit must not cost more, withdraw must not pay less, within tolerance), else Haircut. Done 2026-11-28. |
 | 32 | L4 Curator picks poor-but-safe pools — REDUCE | done | Owner-only `setPoolApproved` allowlist; `enter` reverts `PoolNotApproved` otherwise (home pool exempt). Curator still chooses amounts/timing and cannot approve its own pick. Done 2026-11-28. |
-| 33 | L5 Hook recognises the public simulator (H2) — REDUCE | todo | Public rehearsals funded by a PoolManager borrow (reverted) + one-off rehearser address; full fix for third parties stays task 10 (deferred) |
+| 33 | L5 Hook recognises the public simulator (H2) — REDUCE | done | Public rehearsals run from a fresh one-off clone (`Rehearser`), funded by a PoolManager borrow that reverts with the rest. H1/H2 now caught on both paths. Third parties' own actor still not reproduced (task 10 stays deferred). Done 2026-11-28. |
 | 34 | L6 Registry tests one standard shape — REDUCE | todo | Several canonical shapes recorded per pool; worst one wins |
 | 35 | L7 PASS stays valid ~150 blocks — REDUCE | todo | Short default window; adapter takes its own max age |
 | 36 | L8 Lender valuation reverts when a hook turns bad — CLOSE | todo | Add non-reverting `tryQuote` so lenders can handle it; keep fail-closed `quoteProtocolFees` |
 | 37 | L9 Safe hooks blocked as proxies — SAFE-SIDE | todo | Measure on real hooks in Phase 7; add a vault-owner codehash override only if real hooks are wrongly blocked |
-| 38 | L10 Hooks that pull tokens from the sender — REDUCE | todo | Same funding fix as L5 |
+| 38 | L10 Hooks that pull tokens from the sender — REDUCE | done | Same funding fix: the one-off rehearser borrows both tokens (capped by PoolManager holdings) and approves the hook. Done 2026-11-28. |
 | 39 | L11 Extreme-price pools read BLOCK — CLOSE | todo | Size the canonical liquidity from the pool price so amounts always fit |
 
 ## G. Verify before coding

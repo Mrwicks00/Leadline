@@ -57,3 +57,7 @@ Leadline makes **no universal-protection claim**. A simulation shows how a hook 
 
 ## Update 2026-11-28 — pool choice (L4)
 A curator can no longer send money to a pool the owner has not approved. Still stated: the owner's approval is a human judgement about quality; revoking stops new entries but does not move money already in (the curator or owner calls `exit`).
+
+## Update 2026-11-28 — public rehearsals (L5, L10)
+- H2/H1 whitelisting the public simulator no longer works. Still stated: a hook can recognise "a fresh minimal-proxy contract" or any caller kind; the registry's verdict is for a caller of that kind, not for a specific third party (task 10 would be needed for that).
+- Funding is capped by what the PoolManager holds of each token; with none, a pulling hook reads BLOCK_ADD (safe side). A hook that wants the actor's balance to look a certain way can still be gamed.

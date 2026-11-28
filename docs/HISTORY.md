@@ -94,3 +94,6 @@ Shipped: reference check on real deposit slices; reuse of the withdraw check (no
 
 ## 2026-11-28 — L4 (task 32)
 Shipped: owner allowlist (`approvedPool`, `setPoolApproved`, `PoolNotApproved`), test helpers approve before entering, 1 new test. 169 tests. Next: task 33 (L5) on owner's go.
+
+## 2026-11-28 — L5 + L10 (tasks 33, 38)
+Shipped: `Rehearser` implementation + clone factory use in ExitSimulator, `_fund` hook in ExitRehearsal, H12 mock, 4 new fork tests (RehearserFork); H1/H2 proof tests updated. 173 tests pass; removing the borrow fails the funded-pull test. Vault unchanged (23,459 B). Next: task 34 (L6) on owner's go.

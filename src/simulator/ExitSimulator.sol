@@ -17,6 +17,8 @@ import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {ExitReport, Verdict, Path, ExitPath, RehearseParams} from "../types/ExitReport.sol";
 import {ExitRehearsal} from "./ExitRehearsal.sol";
 import {ExitMath} from "./ExitMath.sol";
+import {Rehearser} from "./Rehearser.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 
 /// @title ExitSimulator
 /// @notice Public, stateless rehearsal service (registry, bots, frontends). See ExitRehearsal for the mechanism.
@@ -30,6 +32,8 @@ contract ExitSimulator is ExitRehearsal, IUnlockCallback {
 
     IPoolManager public immutable poolManager;
     IPositionManager public immutable positionManager;
+    /// @notice Implementation every one-off rehearser clones (see Rehearser).
+    address public immutable rehearserImpl;
     bytes32 internal constant GUARD_SLOT = keccak256("leadline.simulator.guard");
 
     constructor(IPoolManager _poolManager, IPositionManager _positionManager, uint256 _maxGasPerPhase)
@@ -40,6 +44,7 @@ contract ExitSimulator is ExitRehearsal, IUnlockCallback {
         }
         poolManager = _poolManager;
         positionManager = _positionManager;
+        rehearserImpl = address(new Rehearser(_poolManager, _positionManager, _maxGasPerPhase));
     }
 
     function _pm() internal view override returns (IPoolManager) {
@@ -66,23 +71,25 @@ contract ExitSimulator is ExitRehearsal, IUnlockCallback {
         }
     }
 
-    /// @notice Rehearse deposit + one kind of withdrawal. Never changes persistent state.
+    /// @notice Rehearse deposit + one kind of withdrawal. Never changes persistent state. Runs from a fresh one-off
+    /// rehearser (funded by a reverted PoolManager borrow), so the actor hooks see can't be whitelisted in advance.
     function rehearse(RehearseParams calldata p, Path path, ExitPath exitPath)
         external
         nonReentrant
         returns (ExitReport memory)
     {
-        return _rehearse(p, path, exitPath);
+        return Rehearser(payable(Clones.clone(rehearserImpl))).rehearse(p, path, exitPath);
     }
 
-    /// @notice Rehearse the DECREASE_LIQUIDITY and the BURN_POSITION exit on the PositionManager path.
+    /// @notice Rehearse the DECREASE_LIQUIDITY and the BURN_POSITION exit on the PositionManager path (one rehearser).
     function rehearseBoth(RehearseParams calldata p)
         external
         nonReentrant
         returns (ExitReport memory decrease, ExitReport memory burn)
     {
-        decrease = _rehearse(p, Path.POSITION_MANAGER, ExitPath.DECREASE);
-        burn = _rehearse(p, Path.POSITION_MANAGER, ExitPath.BURN);
+        Rehearser r = Rehearser(payable(Clones.clone(rehearserImpl)));
+        decrease = r.rehearse(p, Path.POSITION_MANAGER, ExitPath.DECREASE);
+        burn = r.rehearse(p, Path.POSITION_MANAGER, ExitPath.BURN);
     }
 
     /// @notice Verdict for a report at a caller-chosen haircut tolerance (bps beyond `ROUNDING_WEI`).

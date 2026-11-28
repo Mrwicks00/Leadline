@@ -72,3 +72,6 @@ Append only. Format: date — decision — why — source.
 
 ## 2026-11-28 — L4 (task 32): owner-approved pool allowlist
 `enter` needs the pool approved by the immutable owner (`setPoolApproved`, revocable). The vault's own home pool is exempt. Curator picks amounts and timing only. Vault 23,459 bytes (1,117 spare). Reduced, not closed: a safe-but-poor approved pool is still the owner's judgement.
+
+## 2026-11-28 — L5 + L10 (tasks 33, 38): one-off, funded rehearser for public rehearsals
+`ExitSimulator.rehearse/rehearseBoth` now clone `Rehearser` (EIP-1167) per call; the clone is the actor, so a hook cannot whitelist it. Inside the unlock the clone `take`s both tokens (min(PoolManager balance, 1e30)) and approves the hook; the unlock reverts, so the borrow never settles. Only the PositionManager path is funded (on the direct path the borrow would pollute the measured delta). The vault is unchanged (it rehearses as itself, so none of this applies). Side effects: H1 and H2 are now caught on both paths (their tests flipped from PASS to BLOCK_FEE); the simulator's account nonce grows with each rehearsal.

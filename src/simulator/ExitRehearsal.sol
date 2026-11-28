@@ -203,6 +203,10 @@ abstract contract ExitRehearsal {
         address payer;
     }
 
+    /// @dev Called inside the rehearsal's unlock, before the add. Default: nothing (the vault is funded by being the
+    /// vault). The public one-off rehearser overrides it to borrow tokens from the PoolManager (reverted with the rest).
+    function _fund(RehearseParams memory p) internal virtual {}
+
     function _snapClaims(RehearseParams memory p, Snap memory sn) internal view virtual {
         sn.claims0 = _claims(address(p.key.hooks), p.key.currency0);
         sn.claims1 = _claims(address(p.key.hooks), p.key.currency1);
@@ -217,6 +221,8 @@ abstract contract ExitRehearsal {
     function _run(RehearseParams memory p, Path path, ExitPath exitPath, ExitReport memory r) private {
         // The account whose delta the PoolManager tracks: PositionManager on the PM path, us on the direct path.
         Snap memory sn = _snap(p, path == Path.POSITION_MANAGER ? address(_posm()) : address(this));
+        // The borrow would sit in the direct path's own measured delta, so only the PositionManager path is funded.
+        if (path == Path.POSITION_MANAGER) _fund(p);
 
         // ---- add
         if (!_add(p, path, r)) return;
@@ -233,6 +239,7 @@ abstract contract ExitRehearsal {
 
     function _probeRun(RehearseParams memory p, uint256 tokenId, ExitReport memory r) private {
         Snap memory sn = _snap(p, address(_posm()));
+        _fund(p);
         (, int24 tick,,) = _pm().getSlot0(r.poolId);
         if (address(exitMath) == address(0)) revert NoExitMath();
         (r.added0, r.added1) = exitMath.referenceAmounts(sn.price, tick, p.tickLower, p.tickUpper, p.liquidity);
