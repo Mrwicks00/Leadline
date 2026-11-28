@@ -91,3 +91,6 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 
 ## 2026-11-28 — L3 + L12 (tasks 31, 40)
 Shipped: reference check on real deposit slices; reuse of the withdraw check (now one helper `_off`); H11_PartialAware mock; 4 new fork tests (LeadlineVaultPost). 168 tests pass; deposit-check mutation fails the test as expected. Next: task 32 (L4) on owner's go.
+
+## 2026-11-28 — L4 (task 32)
+Shipped: owner allowlist (`approvedPool`, `setPoolApproved`, `PoolNotApproved`), test helpers approve before entering, 1 new test. 169 tests. Next: task 33 (L5) on owner's go.

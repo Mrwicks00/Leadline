@@ -67,6 +67,7 @@ contract LeadlineVaultProbeTest is VaultBase {
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.Quarantined.selector, 0));
         v.deposit(1e17, type(uint256).max, type(uint256).max, bob); // new depositors are kept out
 
+        _approve(v, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.Quarantined.selector, 0));
         v.enter(k, TL, TU, L / 4, ""); // and no more money goes to that pool (or any pool) meanwhile
@@ -159,6 +160,7 @@ contract LeadlineVaultProbeTest is VaultBase {
     /// @dev the probe's reference amounts are right at every position of the price relative to the range.
     function test_L1_probeReference_exactInAndOutOfRange() public {
         (LeadlineVaultHook v, PoolKey memory home2) = _vaultWith(_probeCfg(2500, 2500, 100, 1000));
+        _approve(v, home2);
         vm.startPrank(curator);
         v.enter(home2, -1200, 1200, 1e20, ""); // in range
         v.enter(home2, 600, 1800, 1e20, ""); // above price: token0 only
@@ -174,17 +176,20 @@ contract LeadlineVaultProbeTest is VaultBase {
     // ---------------------------------------------------------------- first tranche + probation
     function test_L1_firstTranche_thenSeasonedCap() public {
         (LeadlineVaultHook v, PoolKey memory home2) = _vaultWith(_probeCfg(1000, 2500, 100, 1000));
+        _approve(v, home2);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
         v.enter(home2, TL, TU, L, ""); // ~11.6% > first tranche 10%
 
         _enterIn(v, home2, 1.5e20); // ~8.7%: ok
+        _approve(v, home2);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
         v.enter(home2, TL, TU, 1e20, ""); // total ~14.5% > 10%, position not yet seasoned
 
         vm.roll(block.number + 99); // 1 block short of probation
         v.probe(0);
+        _approve(v, home2);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
         v.enter(home2, TL, TU, 1e20, ""); // probe was before probation ended => not seasoned
@@ -192,6 +197,7 @@ contract LeadlineVaultProbeTest is VaultBase {
         vm.roll(block.number + 1);
         v.probe(0); // after probation ends, and it passes
         _enterIn(v, home2, 1e20); // seasoned: cap is now 25% => ok (~14.5%)
+        _approve(v, home2);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
         v.enter(home2, TL, TU, 2e20, ""); // ~14.5% + 11.6% > 25%

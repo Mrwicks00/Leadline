@@ -123,6 +123,8 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
     address public curator;
     /// @notice Liquidity of position `tokenId` owed to `owner` because its exit was blocked when they withdrew.
     mapping(uint256 tokenId => mapping(address owner => uint256)) public claims;
+    /// @notice Pools the owner allows the curator to enter (the vault's own home pool needs no approval).
+    mapping(PoolId => bool) public approvedPool;
     uint256 public lastEntryBlock;
     Position[] internal _positions;
 
@@ -152,8 +154,10 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
     error Haircut();
     error NothingToClaim();
     error ProbeStale(uint256 index);
+    error PoolNotApproved(PoolId poolId);
 
     event CuratorSet(address indexed curator);
+    event PoolApproved(PoolId indexed poolId, bool approved);
     event Deposited(address indexed payer, address indexed receiver, uint256 shares, uint256 paid0, uint256 paid1);
     event Withdrawn(address indexed owner, address indexed receiver, uint256 shares, uint256 out0, uint256 out1);
     event Entered(uint256 indexed index, uint256 tokenId, uint256 paid0, uint256 paid1);
@@ -273,6 +277,13 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         emit CuratorSet(c);
     }
 
+    /// @notice Owner-only pool allowlist: the curator may only choose amounts and timing inside it.
+    function setPoolApproved(PoolId id, bool ok) external {
+        if (msg.sender != owner) revert NotOwner();
+        approvedPool[id] = ok;
+        emit PoolApproved(id, ok);
+    }
+
     // ---------------------------------------------------------------- depositors
     /// @notice Buy `shares` pro-rata: adds ceil(L_i*shares/S) to every position + ceil pro-rata idle. Pays what the
     /// PoolManager charges, bounded by `max0`/`max1`. Native ETH: send at least the ETH needed; the rest is refunded.
@@ -370,6 +381,7 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         if (lastEntryBlock != 0 && block.number < lastEntryBlock + minBlocksBetweenEntries) {
             revert RateLimited(lastEntryBlock + minBlocksBetweenEntries);
         }
+        if (address(rp.key.hooks) != address(this) && !approvedPool[rp.key.toId()]) revert PoolNotApproved(rp.key.toId());
         _requireFreshAndClean();
         // The vault's own home pool is trusted code (and our inspector can't tell its immutable delegate from a proxy:
         // it reads T3), so the tier check is skipped for it; the rehearsal as the vault below still runs.

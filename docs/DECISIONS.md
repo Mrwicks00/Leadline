@@ -69,3 +69,6 @@ Append only. Format: date — decision — why — source.
 - Every real INCREASE (deposit) and DECREASE (withdraw/claim) slice is compared with the same-instant hook-free reference for its own size (ExitMath). Deposit cost > reference + tolerance, or payout < reference - tolerance, reverts `Haircut` (deposit reverts; withdraw/claim slice is earmarked). The reference only compares; it never prices shares (rule 6).
 - Same check closes the `tx.origin`-aware hook: a hook honest only to the curator/probe origin is caught when a stranger acts. Detection happens at the moment of the real operation; we cannot make the vault vary its origin.
 - Vault +13 bytes (23,145; 1,431 spare).
+
+## 2026-11-28 — L4 (task 32): owner-approved pool allowlist
+`enter` needs the pool approved by the immutable owner (`setPoolApproved`, revocable). The vault's own home pool is exempt. Curator picks amounts and timing only. Vault 23,459 bytes (1,117 spare). Reduced, not closed: a safe-but-poor approved pool is still the owner's judgement.

@@ -54,3 +54,6 @@ Leadline makes **no universal-protection claim**. A simulation shows how a hook 
 ## Update 2026-11-28 — partial sizes and caller-aware hooks (L3, L12)
 - Closed: size-dependent and caller(tx.origin)-dependent charges are caught on the real deposit/withdraw (H11_PartialAware tests).
 - Still stated: the fee sweep (DECREASE 0) is not checked against a reference, so a hook can skim accrued fees; a hook that charges within the tolerance is accepted; a hook that locks exits entirely still leaves a waiting claim.
+
+## Update 2026-11-28 — pool choice (L4)
+A curator can no longer send money to a pool the owner has not approved. Still stated: the owner's approval is a human judgement about quality; revoking stops new entries but does not move money already in (the curator or owner calls `exit`).

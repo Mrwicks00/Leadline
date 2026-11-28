@@ -87,6 +87,7 @@ contract LeadlineVaultTest is VaultBase {
         (LeadlineVaultHook other, PoolKey memory otherHome) = _vaultWith(_config(Currency.wrap(address(tokenA)), Currency.wrap(address(tokenB))));
         other;
         vm.roll(block.number + MIN_BLOCKS);
+        _approve(vault, otherHome);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ExitUnsafe.selector, Verdict.BLOCK_ADD));
         vault.enter(otherHome, TL, TU, L, "");
@@ -121,6 +122,7 @@ contract LeadlineVaultTest is VaultBase {
     function test_enter_exitFee_blocked() public {
         PoolKey memory k = _hookPool(type(ExitFeeHook).creationCode, abi.encode(PM, 500), FLAGS_FEE);
         vm.roll(block.number + MIN_BLOCKS);
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ExitUnsafe.selector, Verdict.BLOCK_FEE));
         vault.enter(k, TL, TU, L, "");
@@ -128,6 +130,7 @@ contract LeadlineVaultTest is VaultBase {
 
     function test_enter_exitLock_blocked() public {
         PoolKey memory k = _hookPool(type(ExitLockHook).creationCode, abi.encode(PM, type(uint256).max), FLAGS_LOCK);
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ExitUnsafe.selector, Verdict.BLOCK_LOCK));
         vault.enter(k, TL, TU, L, "");
@@ -137,6 +140,7 @@ contract LeadlineVaultTest is VaultBase {
         H5_HookImpl honest = new H5_HookImpl(PM, 0);
         PoolKey memory k =
             _hookPool(type(H5_HookProxy).creationCode, abi.encode(address(honest), address(this)), FLAGS_FEE);
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.TierNotAdmitted.selector, Tier.T3));
         vault.enter(k, TL, TU, L, "");
@@ -150,6 +154,7 @@ contract LeadlineVaultTest is VaultBase {
         );
         PoolKey memory k = _pool(h, false);
         H6_GasGriefer(h).arm();
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ExitUnsafe.selector, Verdict.BLOCK_FAILED));
         vault.enter(k, TL, TU, L, "");
@@ -157,6 +162,7 @@ contract LeadlineVaultTest is VaultBase {
 
     function test_enter_uninitializedPool_blocked() public {
         PoolKey memory k = _key(_deployHook(type(NormalHook).creationCode, abi.encode(PM), FLAGS_NORMAL), false, 60);
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ExitUnsafe.selector, Verdict.BLOCK_ADD));
         vault.enter(k, TL, TU, L, "");
@@ -168,6 +174,7 @@ contract LeadlineVaultTest is VaultBase {
         PoolKey memory k = _hookPool(type(H4_TimeBomb).creationCode, abi.encode(PM, 500, bomb), FLAGS_FEE);
         _enter(k, L / 2); // honest now: admitted (T2 return-delta, haircut 0 <= cap)
         vm.roll(bomb);
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.ExitUnsafe.selector, Verdict.BLOCK_FEE));
         vault.enter(k, TL, TU, L / 2, "");
@@ -188,23 +195,27 @@ contract LeadlineVaultTest is VaultBase {
 
     function test_enter_accessAndBounds() public {
         PoolKey memory k = _hookPool(type(NormalHook).creationCode, abi.encode(PM), FLAGS_NORMAL);
+        _approve(vault, k);
         vm.prank(bob);
         vm.expectRevert(LeadlineVaultHook.NotCurator.selector);
         vault.enter(k, TL, TU, L, "");
 
         PoolKey memory wrong = _key(address(k.hooks), true, 60); // ETH/A pair
         PM.initialize(wrong, SQRT_PRICE_1_1);
+        _approve(vault, wrong);
         vm.prank(curator);
         vm.expectRevert(LeadlineVaultHook.WrongPair.selector);
         vault.enter(wrong, TL, TU, L, "");
 
         // cap: one target > 60% of book TVL
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.CapExceeded.selector, 0));
         vault.enter(k, TL, TU, 12e20, ""); // ~70e18 of 100e18
 
         // rate limit
         _enter(k, L / 4);
+        _approve(vault, k);
         vm.prank(curator);
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.RateLimited.selector, block.number + MIN_BLOCKS));
         vault.enter(k, TL, TU, L / 4, "");
@@ -212,6 +223,7 @@ contract LeadlineVaultTest is VaultBase {
         // max positions
         for (uint256 i; i < 3; i++) _enter(home, L / 4);
         vm.roll(block.number + MIN_BLOCKS);
+        _approve(vault, home);
         vm.prank(curator);
         vm.expectRevert(LeadlineVaultHook.TooManyPositions.selector);
         vault.enter(home, TL, TU, L / 4, "");
@@ -224,9 +236,11 @@ contract LeadlineVaultTest is VaultBase {
         vm.prank(owner_);
         vault.setCurator(bob);
         vm.roll(block.number + MIN_BLOCKS);
+        _approve(vault, home);
         vm.prank(curator);
         vm.expectRevert(LeadlineVaultHook.NotCurator.selector);
         vault.enter(home, TL, TU, L, "");
+        _approve(vault, home);
         vm.prank(bob);
         vault.enter(home, TL, TU, L, "");
     }
@@ -388,6 +402,7 @@ contract LeadlineVaultTest is VaultBase {
         nv.deposit{value: SEED}(0, SEED, SEED, alice);
 
         vm.roll(block.number + MIN_BLOCKS);
+        _approve(nv, nh);
         vm.prank(curator);
         nv.enter(nh, TL, TU, L, "");
 

@@ -71,4 +71,29 @@ contract LeadlineVaultPostTest is VaultBase {
         vm.expectRevert(LeadlineVaultHook.Haircut.selector);
         v.claim(tok, bob, false);
     }
+
+    // ---- limit 4 (task 32): the curator can only choose amounts/timing inside the owner's allowlist
+    function test_L4_unapprovedPool_cannotBeEntered_ownerApprovalRequired() public {
+        PoolKey memory home2;
+        LeadlineVaultHook v;
+        (v, home2) = _vaultWith(_probeCfg(2000, 2500, 100, 1000));
+        address h = _deployHook(type(H11_PartialAware).creationCode, abi.encode(PM, L, 0, 0, address(1)), FLAGS_BOTH);
+        PoolKey memory k = _pool(h, false);
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.PoolNotApproved.selector, k.toId()));
+        v.enter(k, TL, TU, L, "");
+        vm.prank(curator);
+        vm.expectRevert(LeadlineVaultHook.NotOwner.selector);
+        v.setPoolApproved(k.toId(), true); // the curator cannot approve its own pick
+        vm.prank(owner_);
+        v.setPoolApproved(k.toId(), true);
+        vm.prank(curator);
+        v.enter(k, TL, TU, L, ""); // inside the allowlist it works
+        vm.prank(owner_);
+        v.setPoolApproved(k.toId(), false);
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.PoolNotApproved.selector, k.toId()));
+        v.enter(k, TL, TU, L, ""); // revoked: no more money goes in
+        _enterIn(v, home2, L / 4); // the vault's own pool never needs approval
+    }
 }

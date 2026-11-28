@@ -136,6 +136,7 @@ abstract contract VaultBase is ForkBase {
 
     function _enter(PoolKey memory k, uint128 liq) internal returns (uint256 idx) {
         vm.roll(block.number + MIN_BLOCKS);
+        _approve(vault, k);
         vm.prank(curator);
         idx = vault.enter(k, TL, TU, liq, "");
     }
@@ -194,7 +195,13 @@ abstract contract VaultBase is ForkBase {
         c.minBlocksBetweenEntries = 0;
     }
 
+    function _approve(LeadlineVaultHook v, PoolKey memory k) internal {
+        vm.prank(owner_);
+        v.setPoolApproved(k.toId(), true);
+    }
+
     function _enterIn(LeadlineVaultHook v, PoolKey memory k, uint128 liq) internal returns (uint256) {
+        _approve(v, k);
         vm.prank(curator);
         return v.enter(k, TL, TU, liq, "");
     }
