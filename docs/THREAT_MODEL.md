@@ -50,3 +50,7 @@ Leadline makes **no universal-protection claim**. A simulation shows how a hook 
 - Simulation never changes persistent state.
 - Share accounting: total shares × price per share = vault assets (within rounding); no depositor can withdraw more than their pro-rata share.
 - The curator can never move funds to an address outside the vault's positions.
+
+## Update 2026-11-28 — partial sizes and caller-aware hooks (L3, L12)
+- Closed: size-dependent and caller(tx.origin)-dependent charges are caught on the real deposit/withdraw (H11_PartialAware tests).
+- Still stated: the fee sweep (DECREASE 0) is not checked against a reference, so a hook can skim accrued fees; a hook that charges within the tolerance is accepted; a hook that locks exits entirely still leaves a waiting claim.

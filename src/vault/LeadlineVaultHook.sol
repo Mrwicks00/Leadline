@@ -634,13 +634,15 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         _sliceChecked(kind, i, dl, true);
     }
 
-    /// @dev One action on one position. A DECREASE of `dl > 0` must pay at least the same-instant reference amount
-    /// (what a hook-free exit pays at the current price, from ExitMath) within the tolerance, else `Haircut`: a hook
-    /// that silently charges is treated like one that blocks. The reference is only compared, never used to price.
+    /// @dev One action on one position, checked against the same-instant reference (what a hook-free action of exactly
+    /// this size pays/costs at the current price, from ExitMath). A DECREASE must pay at least the reference; an INCREASE
+    /// must cost at most the reference; both within the tolerance, else `Haircut`. So the real, partial-sized operation
+    /// is measured, not just the canonical-sized rehearsal: a hook that charges only some sizes, callers or moments
+    /// is treated like one that blocks. The reference is only compared, never used to price shares.
     function _sliceChecked(uint8 kind, uint256 i, uint256 dl, bool enforce) private {
         Position storage p = _positions[i];
         bool inc = kind == KIND_INCREASE;
-        bool check = kind == KIND_DECREASE && enforce;
+        bool check = kind != KIND_FEES && enforce;
         int256 b0;
         int256 b1;
         if (check) {
@@ -655,12 +657,20 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         if (check) {
             (uint160 sqrtP, int24 tick,,) = poolManager.getSlot0(p.key.toId());
             (uint256 r0, uint256 r1) = exitMath.referenceAmounts(sqrtP, tick, p.tickLower, p.tickUpper, uint128(dl));
-            uint256 got0 = uint256(poolManager.currencyDelta(address(positionManager), currency0) - b0);
-            uint256 got1 = uint256(poolManager.currencyDelta(address(positionManager), currency1) - b1);
-            if (_exceeds(r0, r0 > got0 ? r0 - got0 : 0, toleranceBps) || _exceeds(r1, r1 > got1 ? r1 - got1 : 0, toleranceBps)) {
-                revert Haircut();
-            }
+            int256 m0 = poolManager.currencyDelta(address(positionManager), currency0) - b0; // + received / - paid
+            int256 m1 = poolManager.currencyDelta(address(positionManager), currency1) - b1;
+            if (_off(r0, m0, inc) || _off(r1, m1, inc)) revert Haircut();
         }
+    }
+
+    /// @dev True when the real movement `m` (+ received, - paid) is worse than reference `r` beyond the tolerance.
+    function _off(uint256 r, int256 m, bool inc) private view returns (bool) {
+        if (inc) {
+            uint256 paid = m < 0 ? uint256(-m) : 0;
+            return _exceeds(r, paid > r ? paid - r : 0, toleranceBps);
+        }
+        uint256 got = m > 0 ? uint256(m) : 0;
+        return _exceeds(r, r > got ? r - got : 0, toleranceBps);
     }
 
     /// @dev Pays whatever the PositionManager owes the PoolManager in `c` via settleFor, from `payer` (an

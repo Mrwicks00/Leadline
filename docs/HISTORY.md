@@ -88,3 +88,6 @@ Append one entry per session: date · tasks covered · what shipped · evidence 
 - Honest corrections to what I said earlier: the engine split freed 3.7 KB, not ~7 KB; and the first claim design could lock a permanently-charged slice forever (fixed with `acceptHaircut`).
 - Status of the 11 limits: L1 reduced (done), L2 closed (done). L3–L11 and the new task 40 remain.
 - Next: task 31 (L3, post-checks on deposits/exact shapes) when the owner says go.
+
+## 2026-11-28 — L3 + L12 (tasks 31, 40)
+Shipped: reference check on real deposit slices; reuse of the withdraw check (now one helper `_off`); H11_PartialAware mock; 4 new fork tests (LeadlineVaultPost). 168 tests pass; deposit-check mutation fails the test as expected. Next: task 32 (L4) on owner's go.
