@@ -67,3 +67,6 @@ A hook that charges only certain ranges or sizes is caught if it charges in any 
 
 ## Update 2026-11-30 — freshness (L7)
 A PASS now lasts at most the window the consumer chose (default 30 blocks, never above 300). Still stated: a hook that flips inside that window is not seen by the registry; anyone can refresh, nobody is paid to; a lender whose window is short sees reverts (fail closed) when nobody re-records.
+
+## Update 2026-11-30 — lender valuation (L8)
+A lender can now value or liquidate other positions when one pool turns bad (it calls `tryQuote`). Still stated: we can't tell the lender what an unquotable position is worth, and a lender that keeps using the reverting `quoteProtocolFees` still sees reverts.

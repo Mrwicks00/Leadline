@@ -81,3 +81,6 @@ Shapes: 0 full range 1e18 (the old canonical); 1 one tick-spacing either side of
 
 ## 2026-11-30 — L7 (task 35): short freshness windows
 Registry constructor rejects a default window above `MAX_WINDOW` = 300 blocks; deploy with 30. The adapter takes its own immutable `maxAge` (1..300) so a lender chooses its own freshness, independent of the registry default. Tests moved from 150 to 30 blocks. The H4 time-bomb limit is unchanged in kind (a flip inside the window is not seen) but the window is five times shorter.
+
+## 2026-11-30 — L8 (task 36): `tryQuote`
+The adapter gains `tryQuote(tokenId, gross0, gross1) -> (status, verdict, owed0, owed1)` that never reverts (external calls wrapped in try/catch). `quoteProtocolFees` is unchanged and still fails closed. On a non-OK status the owed numbers are 0 and must not be read as "no fees"; what an unquotable position is worth is the lender's decision.

@@ -162,6 +162,31 @@ contract RevertFeeQuoterAdapterForkTest is ForkBase {
         strict.quoteProtocolFees(id, 1, 1); // the lender's own 5-block window does not
     }
 
+    // ---- limit 8 (task 36): a quote that never reverts
+    function test_L8_tryQuote_statuses_neverRevert() public {
+        (PoolKey memory k, uint256 id,) = _setup(type(NormalHook).creationCode, abi.encode(PM), FLAGS_NORMAL, false);
+        (uint8 st, RegistryVerdict v, uint256 o0,) = adapter.tryQuote(id, 1e18, 1e18);
+        assertEq(st, 0);
+        assertEq(uint256(v), uint256(RegistryVerdict.PASS));
+        (uint256 q0,) = adapter.quoteProtocolFees(id, 1e18, 1e18);
+        assertEq(o0, q0, "same numbers as the reverting quote");
+        (st,,,) = adapter.tryQuote(POSM.nextTokenId() + 1000, 1, 1);
+        assertEq(st, 1, "unknown position");
+        vm.roll(block.number + MAX_AGE + 1);
+        (st, v,,) = adapter.tryQuote(id, 1, 1);
+        assertEq(st, 2, "stale");
+        vm.expectRevert(abi.encodeWithSelector(RevertFeeQuoterAdapter.Unverified.selector, k.toId()));
+        adapter.quoteProtocolFees(id, 1, 1); // the strict one still reverts
+    }
+
+    function test_L8_tryQuote_blocked() public {
+        (, uint256 id,) = _setup(type(ExitFeeHook).creationCode, abi.encode(PM, 500), FLAGS_FEE, false);
+        (uint8 st, RegistryVerdict v, uint256 o0, uint256 o1) = adapter.tryQuote(id, 1e18, 1e18);
+        assertEq(st, 3);
+        assertEq(uint256(v), uint256(RegistryVerdict.BLOCK_FEE));
+        assertEq(o0 + o1, 0);
+    }
+
     function test_H4_timeBomb_quoteFlipsToBlockedAfterReRecord() public {
         uint256 bomb = block.number + 10;
         (PoolKey memory k, uint256 id, RegistryVerdict v) =

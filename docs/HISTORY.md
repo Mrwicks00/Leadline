@@ -103,3 +103,6 @@ Shipped: `canonicalShapes`, per-shape hashes, worst-wins `latest`, 2 new registr
 
 ## 2026-11-30 — L7 (task 35)
 Shipped: `MAX_WINDOW`, adapter `maxAge` + constructor arg, new tests (window bounds, adapter tighter than registry), windows moved to 30 in tests. Also fixed a stray `uinti256` typo that had appeared in test/unit/VerdictRegistryCombine.t.sol (not in the last commit). 177 tests pass. Next: task 36 (L8) on owner's go.
+
+## 2026-11-30 — L8 (task 36)
+Shipped: `tryQuote` + 2 fork tests (statuses; blocked). Adapter fork suite 17/17, unit suite passes. Next: task 37 (L9) on owner's go.

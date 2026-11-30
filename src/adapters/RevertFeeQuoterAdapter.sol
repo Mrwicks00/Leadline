@@ -4,6 +4,7 @@ pragma solidity ^0.8.26;
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
+import {PositionInfo} from "@uniswap/v4-periphery/src/libraries/PositionInfoLibrary.sol";
 
 import {IPositionFeeQuoter} from "../interfaces/IPositionFeeQuoter.sol";
 import {VerdictRegistry} from "../registry/VerdictRegistry.sol";
@@ -63,6 +64,34 @@ contract RevertFeeQuoterAdapter is IPositionFeeQuoter {
         if (v != RegistryVerdict.PASS) revert Blocked(id, v);
         owed0 = owedFor(grossFees0, rec.haircutBps);
         owed1 = owedFor(grossFees1, rec.haircutBps);
+    }
+
+    /// @notice The same quote WITHOUT ever reverting, for a lender that must keep valuing and liquidating other
+    /// positions when one pool is unverified or blocked (L8). `status`: 0 = OK (owed numbers are valid), 1 = unknown or
+    /// burnt position, 2 = unverified/stale, 3 = blocked (see `verdict`). On anything but OK the owed numbers are 0 and
+    /// MUST NOT be read as "no fees": the lender decides what an unquotable position means (e.g. value it at zero).
+    function tryQuote(uint256 tokenId, uint128 grossFees0, uint128 grossFees1)
+        external
+        view
+        returns (uint8 status, RegistryVerdict verdict, uint256 owed0, uint256 owed1)
+    {
+        PoolKey memory key;
+        try positionManager.getPoolAndPositionInfo(tokenId) returns (PoolKey memory k, PositionInfo) {
+            key = k;
+        } catch {
+            return (1, RegistryVerdict.UNVERIFIED, 0, 0);
+        }
+        if (key.tickSpacing == 0) return (1, RegistryVerdict.UNVERIFIED, 0, 0);
+        StoredVerdict memory rec;
+        try registry.latest(key.toId(), maxAge) returns (RegistryVerdict v, StoredVerdict memory r) {
+            verdict = v;
+            rec = r;
+        } catch {
+            return (2, RegistryVerdict.UNVERIFIED, 0, 0);
+        }
+        if (verdict == RegistryVerdict.UNVERIFIED) return (2, verdict, 0, 0);
+        if (verdict != RegistryVerdict.PASS) return (3, verdict, 0, 0);
+        return (0, verdict, owedFor(grossFees0, rec.haircutBps), owedFor(grossFees1, rec.haircutBps));
     }
 
     /// @notice The pool a position belongs to.
