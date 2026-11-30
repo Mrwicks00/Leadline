@@ -73,3 +73,6 @@ A lender can now value or liquidate other positions when one pool turns bad (it 
 
 ## Update 2026-11-30 — inspector on real hooks (L9)
 Measured: 7.6% of safe real hooks are wrongly T3 (safe side); 10% of listed-upgradeable hooks are missed (EVHKernel: admin upgrade not visible in bytecode). Owner override added for the first case. Stated: the owner can mistakenly accept a delegating hook that is really controllable by an admin; the in-tx rehearsal, probes and post-checks are what remain. The second case is the existing "storage-based upgrade" limit, not new.
+
+## Update 2026-11-30 — extreme prices (L11)
+Pools at extreme prices (tested up to tick +/-880,000) are rehearsed at a size that fits. Still stated: at the very edge of the price range even the minimum liquidity costs more than the target (the amounts still fit int128); the other token's amount can be a few wei at extreme prices, so haircuts on it are measured against tiny numbers (the larger token carries the verdict); a hook that keys on exact amounts is not covered (H3).

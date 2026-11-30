@@ -74,7 +74,7 @@ Label = honest outcome: CLOSE (fully fixable), REDUCE (bounded, not zero), SAFE-
 | 36 | L8 Lender valuation reverts when a hook turns bad — CLOSE | done | Non-reverting `tryQuote` (status 0 ok / 1 unknown position / 2 unverified-stale / 3 blocked + verdict); `quoteProtocolFees` stays fail-closed. Done 2026-11-30. |
 | 37 | L9 Safe hooks blocked as proxies — SAFE-SIDE | done | Measured on 134 real mainnet hooks (docs/REAL_HOOKS.md): 9 of 119 safe hooks wrongly T3 (BunniHook, EulerSwap x7, BDeFiHook). Built owner-only `setDelegateOk(poolId)` override (bare DELEGATECALL only, never slot/beacon/clone/7702). Done 2026-11-30. |
 | 38 | L10 Hooks that pull tokens from the sender — REDUCE | done | Same funding fix: the one-off rehearser borrows both tokens (capped by PoolManager holdings) and approves the hook. Done 2026-11-28. |
-| 39 | L11 Extreme-price pools read BLOCK — CLOSE | todo | Size the canonical liquidity from the pool price so amounts always fit |
+| 39 | L11 Extreme-price pools read BLOCK — CLOSE | done | Standard liquidity is sized from the pool's price (`sizedLiquidity`): the larger token amount is about the target (1e18 / 1e12 / 1e21) at any price, so amounts fit int128 and never round to nothing. Done 2026-11-30. |
 
 ## G. Verify before coding
 | # | Task | Status | Notes |

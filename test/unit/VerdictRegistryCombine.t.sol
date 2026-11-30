@@ -8,6 +8,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
 import {VerdictRegistry} from "../../src/registry/VerdictRegistry.sol";
@@ -74,20 +75,20 @@ contract VerdictRegistryCombineTest is Test {
         for (uint256 i; i < 4; i++) {
             int24 spacing = i == 0 ? int24(1) : i == 1 ? int24(10) : i == 2 ? int24(60) : int24(200);
             PoolKey memory k = PoolKey(Currency.wrap(address(1)), Currency.wrap(address(2)), 3000, spacing, IHooks(address(0)));
-            RehearseParams memory p = reg.canonicalParams(k);
+            RehearseParams memory p = reg.canonicalParams(k, 2 ** 96);
             assertEq(p.tickLower, TickMath.minUsableTick(spacing));
             assertEq(p.tickUpper, TickMath.maxUsableTick(spacing));
             assertEq(p.tickLower % spacing, 0);
             assertEq(p.tickUpper % spacing, 0);
-            assertEq(p.liquidity, reg.CANONICAL_LIQUIDITY());
+            assertApproxEqRel(p.liquidity, reg.CANONICAL_LIQUIDITY(), 0.01e18, "price 1: liquidity ~ target amount");
             assertEq(p.hookData.length, 0);
         }
     }
 
     function test_paramsHash_distinguishesHookDataAndAmounts() public view {
         PoolKey memory k = PoolKey(Currency.wrap(address(1)), Currency.wrap(address(2)), 3000, 60, IHooks(address(0)));
-        RehearseParams memory a = reg.canonicalParams(k);
-        RehearseParams memory b = reg.canonicalParams(k);
+        RehearseParams memory a = reg.canonicalParams(k, 2 ** 96);
+        RehearseParams memory b = reg.canonicalParams(k, 2 ** 96);
         assertEq(reg.paramsHash(a), reg.paramsHash(b));
         b.hookData = hex"01";
         assertTrue(reg.paramsHash(a) != reg.paramsHash(b));
@@ -99,5 +100,37 @@ contract VerdictRegistryCombineTest is Test {
     function test_unrecordedIsUnverified() public view {
         (RegistryVerdict v, ) = reg.verdictOf(PoolId.wrap(bytes32(0)), bytes32(0), 100);
         assertEq(uint256(v), uint256(RegistryVerdict.UNVERIFIED));
+    }
+
+    /// @dev L11: at any price the standard deposit fits (no overflow, no zero) and costs about the target in the larger
+    /// token. Checked with the same maths the PoolManager uses (SqrtPriceMath).
+    function testFuzz_L11_sizedLiquidity_fitsAtAnyPrice(uint160 sqrtP) public view {
+        sqrtP = uint160(bound(sqrtP, TickMath.MIN_SQRT_PRICE + 1, TickMath.MAX_SQRT_PRICE - 1));
+        int24 tl = TickMath.minUsableTick(60);
+        int24 tu = TickMath.maxUsableTick(60);
+        uint128 l = reg.sizedLiquidity(sqrtP, tl, tu, 1e18);
+        assertGt(l, 0);
+        int24 tick = TickMath.getTickAtSqrtPrice(sqrtP);
+        uint256 a0 = SqrtPriceMath.getAmount0Delta(sqrtP, TickMath.getSqrtPriceAtTick(tu), l, true);
+        uint256 a1 = SqrtPriceMath.getAmount1Delta(TickMath.getSqrtPriceAtTick(tl), sqrtP, l, true);
+        assertLe(a0, uint256(uint128(type(int128).max)), "token0 amount fits int128");
+        assertLe(a1, uint256(uint128(type(int128).max)), "token1 amount fits int128");
+        tick; // price range covered by the fuzz bound
+        uint256 larger = a0 > a1 ? a0 : a1;
+        if (l > 1) assertLe(larger, 2e18, "never far above the target (unless even the minimum liquidity costs more)");
+    }
+
+    function test_L11_extremePrices_fitWhereFixedLiquidityDidNot() public view {
+        // price 1e12 (a 6-decimal token vs an 18-decimal one) and its inverse: a fixed 1e18 liquidity would cost 1e24+
+        uint160 hi = uint160(TickMath.getSqrtPriceAtTick(276_000)); // price ~1e12
+        uint160 lo = uint160(TickMath.getSqrtPriceAtTick(-276_000));
+        for (uint256 i; i < 2; i++) {
+            uint160 sp = i == 0 ? hi : lo;
+            uint128 l = reg.sizedLiquidity(sp, TickMath.minUsableTick(60), TickMath.maxUsableTick(60), 1e18);
+            uint256 a0 = SqrtPriceMath.getAmount0Delta(sp, TickMath.getSqrtPriceAtTick(TickMath.maxUsableTick(60)), l, true);
+            uint256 a1 = SqrtPriceMath.getAmount1Delta(TickMath.getSqrtPriceAtTick(TickMath.minUsableTick(60)), sp, l, true);
+            assertLe(a0 > a1 ? a0 : a1, 2e18);
+            assertGt(a0 > a1 ? a0 : a1, 5e17, "and it is not rounded to nothing");
+        }
     }
 }

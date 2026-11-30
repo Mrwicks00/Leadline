@@ -109,3 +109,6 @@ Shipped: `tryQuote` + 2 fork tests (statuses; blocked). Adapter fork suite 17/17
 
 ## 2026-11-30 — L9 (task 37)
 Shipped: measurement test (skipped unless REAL_HOOKS=1) + sample data + docs/REAL_HOOKS.md first section; vault `setDelegateOk`; H13 mock; 1 new fork test. 180 pass, 1 skipped (the measurement). Vault 23,871 B. Next: task 39 (L11) on owner's go; Phase 7 will extend REAL_HOOKS.md.
+
+## 2026-11-30 — L11 (task 39)
+Shipped: price-sized liquidity (`sizedLiquidity`, `canonicalParams(key)` now view + pure overload), unit fuzz + extreme-price tests, fork test on pools at ticks +/-880,000 and 276,000. 183 pass, 1 skipped (real-hook measurement). All 11 limits worked through (see TASKS). Next phases per BUILD_ORDER: 6 (tasks 11, 12, 24), 7 (real hooks), 8 (bot), 9 (deploy), 10 (frontend), 11 (submission) — each on owner's go.

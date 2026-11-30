@@ -4,6 +4,8 @@ pragma solidity ^0.8.26;
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -29,14 +31,17 @@ contract VerdictRegistry {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
 
+    /// @notice Target size of a standard deposit: the LARGER of the two token amounts is about this many units
+    /// (1e18 = one 18-decimal token). Liquidity is sized from the pool's price so amounts always fit (L11).
     uint128 public constant CANONICAL_LIQUIDITY = 1e18;
+    uint160 internal constant Q96 = 2 ** 96;
     /// @notice Longest freshness window a registry (or a consumer of `latest(id, maxAge)` through the adapter) may use.
     /// A PASS is a statement about NOW: the window is deliberately short (L7).
     uint64 public constant MAX_WINDOW = 300;
     /// @notice Number of standard shapes every pool is rehearsed in (see `canonicalShapes`). The verdict is the worst.
     uint256 public constant SHAPES = 4;
-    uint128 internal constant SMALL_LIQUIDITY = 1e12;
-    uint128 internal constant LARGE_LIQUIDITY = 1e21;
+    uint128 internal constant SMALL_AMOUNT = 1e12;
+    uint128 internal constant LARGE_AMOUNT = 1e21;
 
     ExitSimulator public immutable simulator;
     HookInspector public immutable inspector;
@@ -227,21 +232,45 @@ contract VerdictRegistry {
         return 4; // BLOCK_ADD
     }
 
-    /// @notice The canonical rehearsal: full usable range for the pool's tick spacing, empty hookData.
-    function canonicalParams(PoolKey memory key) public pure returns (RehearseParams memory p) {
+    /// @notice The canonical rehearsal at the pool's CURRENT price: full usable range, empty hookData, liquidity sized
+    /// so the larger token amount is about `CANONICAL_LIQUIDITY` units.
+    function canonicalParams(PoolKey memory key) public view returns (RehearseParams memory p) {
+        (uint160 sqrtP,,,) = simulator.poolManager().getSlot0(key.toId());
+        return canonicalParams(key, sqrtP);
+    }
+
+    /// @notice Same, for a given price (pure; `sqrtPriceX96 == 0` = uninitialised, sized as price 1).
+    function canonicalParams(PoolKey memory key, uint160 sqrtPriceX96) public pure returns (RehearseParams memory p) {
         p.key = key;
         p.tickLower = TickMath.minUsableTick(key.tickSpacing);
         p.tickUpper = TickMath.maxUsableTick(key.tickSpacing);
-        p.liquidity = CANONICAL_LIQUIDITY;
+        p.liquidity = sizedLiquidity(sqrtPriceX96, p.tickLower, p.tickUpper, CANONICAL_LIQUIDITY);
+    }
+
+    /// @notice Liquidity for [tl, tu] at `sqrtPriceX96` whose cost is about `target` units in the larger token and in
+    /// proportion in the other (so it never overflows int128 at extreme prices, and never rounds to nothing at the
+    /// larger token). Never returns 0.
+    function sizedLiquidity(uint160 sqrtPriceX96, int24 tl, int24 tu, uint256 target) public pure returns (uint128 l) {
+        uint160 sp = sqrtPriceX96 == 0 ? Q96 : sqrtPriceX96;
+        uint256 a0;
+        uint256 a1;
+        if (sp >= Q96) {
+            a1 = target; // price >= 1: token1 is the larger amount per liquidity
+            a0 = FullMath.mulDiv(FullMath.mulDiv(target, Q96, sp), Q96, sp);
+        } else {
+            a0 = target;
+            a1 = FullMath.mulDiv(FullMath.mulDiv(target, sp, Q96), sp, Q96);
+        }
+        l = LiquidityAmounts.getLiquidityForAmounts(sp, TickMath.getSqrtPriceAtTick(tl), TickMath.getSqrtPriceAtTick(tu), a0, a1);
+        if (l == 0) l = 1;
     }
 
     /// @notice The standard shapes: 0 full range 1e18 (= `canonicalParams`); 1 a narrow band (1 spacing either side of the
     /// current price) at 1e18; 2 full range, small size; 3 full range, large size. A hook that charges only some ranges
     /// or sizes is caught if it charges any of these; the worst shape decides. (hookData still can't be enumerated.)
     function canonicalShapes(PoolKey memory key) public view returns (RehearseParams[4] memory s) {
-        s[0] = canonicalParams(key);
-        s[1] = canonicalParams(key);
-        (, int24 tick,,) = simulator.poolManager().getSlot0(key.toId());
+        (uint160 sqrtP, int24 tick,,) = simulator.poolManager().getSlot0(key.toId());
+        s[0] = canonicalParams(key, sqrtP);
         int24 sp = key.tickSpacing;
         int24 base = (tick / sp) * sp;
         if (tick < 0 && tick % sp != 0) base -= sp; // floor
@@ -249,12 +278,14 @@ contract VerdictRegistry {
         int24 hi = base + 2 * sp;
         int24 minT = TickMath.minUsableTick(sp);
         int24 maxT = TickMath.maxUsableTick(sp);
+        s[1] = canonicalParams(key, sqrtP);
         s[1].tickLower = lo < minT ? minT : lo;
         s[1].tickUpper = hi > maxT ? maxT : hi;
-        s[2] = canonicalParams(key);
-        s[2].liquidity = SMALL_LIQUIDITY;
-        s[3] = canonicalParams(key);
-        s[3].liquidity = LARGE_LIQUIDITY;
+        s[1].liquidity = sizedLiquidity(sqrtP, s[1].tickLower, s[1].tickUpper, CANONICAL_LIQUIDITY);
+        s[2] = canonicalParams(key, sqrtP);
+        s[2].liquidity = sizedLiquidity(sqrtP, s[2].tickLower, s[2].tickUpper, SMALL_AMOUNT);
+        s[3] = canonicalParams(key, sqrtP);
+        s[3].liquidity = sizedLiquidity(sqrtP, s[3].tickLower, s[3].tickUpper, LARGE_AMOUNT);
     }
 
     /// @notice Identifies the rehearsal parameters (not the pool: records are already per pool).

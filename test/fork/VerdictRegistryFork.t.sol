@@ -4,6 +4,7 @@ pragma solidity ^0.8.26;
 import {H11_PartialAware} from "../mocks/hooks/hostile/H11_PartialAware.sol";
 import {console2} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -224,6 +225,19 @@ contract VerdictRegistryForkTest is ForkBase {
         reg.recordCanonical(k);
         (v,) = _latest(k);
         assertEq(uint256(v), uint256(RegistryVerdict.PASS));
+    }
+
+    // ---- limit 11 (task 39): extreme prices still rehearse (a fixed 1e18 liquidity overflowed int128 there)
+    function test_L11_extremePricePools_readPass_notBlockAdd() public {
+        int24[3] memory ticks = [int24(880_000), int24(-880_000), int24(276_000)];
+        for (uint256 i; i < 3; i++) {
+            PoolKey memory k = _key(_normal(), false, 60);
+            k.fee = uint24(500 + i); // a distinct pool each time
+            PM.initialize(k, TickMath.getSqrtPriceAtTick(ticks[i]));
+            assertEq(uint256(reg.recordCanonical(k)), uint256(RegistryVerdict.PASS), "extreme price still PASS");
+            (RegistryVerdict v,) = _latest(k);
+            assertEq(uint256(v), uint256(RegistryVerdict.PASS));
+        }
     }
 
     // ---- limit 6 (task 34): several standard shapes, worst wins
