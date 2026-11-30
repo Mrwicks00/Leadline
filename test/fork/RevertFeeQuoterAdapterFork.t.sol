@@ -26,7 +26,7 @@ contract RevertFeeQuoterAdapterForkTest is ForkBase {
     using PoolIdLibrary for PoolKey;
 
     address constant PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
-    uint64 constant MAX_AGE = 150;
+    uint64 constant MAX_AGE = 30;
 
     ExitSimulator sim;
     HookInspector insp;
@@ -40,7 +40,7 @@ contract RevertFeeQuoterAdapterForkTest is ForkBase {
         sim = new ExitSimulator(PM, POSM, 3_000_000);
         insp = new HookInspector();
         reg = new VerdictRegistry(sim, insp, MAX_AGE, 2, 50); // tolerance 2 bps so a 1 bp hook still PASSes
-        adapter = new RevertFeeQuoterAdapter(POSM, reg);
+        adapter = new RevertFeeQuoterAdapter(POSM, reg, MAX_AGE);
         ForkToken(address(tokenA)).mint(address(this), 1e30);
         ForkToken(address(tokenB)).mint(address(this), 1e30);
         vm.deal(address(this), 1e24);
@@ -152,8 +152,18 @@ contract RevertFeeQuoterAdapterForkTest is ForkBase {
         adapter.quoteProtocolFees(id, 1, 1);
     }
 
+    function test_L7_adapterUsesItsOwnTighterWindow() public {
+        (PoolKey memory k, uint256 id,) = _setup(type(NormalHook).creationCode, abi.encode(PM), FLAGS_NORMAL, false);
+        RevertFeeQuoterAdapter strict = new RevertFeeQuoterAdapter(POSM, reg, 5);
+        strict.quoteProtocolFees(id, 1, 1);
+        vm.roll(block.number + 6);
+        adapter.quoteProtocolFees(id, 1, 1); // the registry's default window (30) still serves this one
+        vm.expectRevert(abi.encodeWithSelector(RevertFeeQuoterAdapter.Unverified.selector, k.toId()));
+        strict.quoteProtocolFees(id, 1, 1); // the lender's own 5-block window does not
+    }
+
     function test_H4_timeBomb_quoteFlipsToBlockedAfterReRecord() public {
-        uint256 bomb = block.number + 30;
+        uint256 bomb = block.number + 10;
         (PoolKey memory k, uint256 id, RegistryVerdict v) =
             _setup(type(H4_TimeBomb).creationCode, abi.encode(PM, 500, bomb), FLAGS_FEE, false);
         assertEq(uint256(v), uint256(RegistryVerdict.PASS));

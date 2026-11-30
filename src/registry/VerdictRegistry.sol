@@ -30,6 +30,9 @@ contract VerdictRegistry {
     using StateLibrary for IPoolManager;
 
     uint128 public constant CANONICAL_LIQUIDITY = 1e18;
+    /// @notice Longest freshness window a registry (or a consumer of `latest(id, maxAge)` through the adapter) may use.
+    /// A PASS is a statement about NOW: the window is deliberately short (L7).
+    uint64 public constant MAX_WINDOW = 300;
     /// @notice Number of standard shapes every pool is rehearsed in (see `canonicalShapes`). The verdict is the worst.
     uint256 public constant SHAPES = 4;
     uint128 internal constant SMALL_LIQUIDITY = 1e12;
@@ -77,7 +80,7 @@ contract VerdictRegistry {
         uint256 _t2CapBps
     ) {
         if (address(_simulator) == address(0) || address(_inspector) == address(0)) revert ZeroAddress();
-        if (_defaultMaxAge == 0 || _toleranceBps > 10_000 || _t2CapBps > 10_000) revert InvalidConfig();
+        if (_defaultMaxAge == 0 || _defaultMaxAge > MAX_WINDOW || _toleranceBps > 10_000 || _t2CapBps > 10_000) revert InvalidConfig();
         simulator = _simulator;
         inspector = _inspector;
         defaultMaxAge = _defaultMaxAge;

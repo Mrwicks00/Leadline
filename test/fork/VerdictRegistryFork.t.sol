@@ -33,7 +33,7 @@ import {H7_Reentrant} from "../mocks/hooks/hostile/H7_Reentrant.sol";
 contract VerdictRegistryForkTest is ForkBase {
     using PoolIdLibrary for PoolKey;
 
-    uint64 constant MAX_AGE = 150;
+    uint64 constant MAX_AGE = 30;
     uint256 constant FEE_BPS = 500;
 
     ExitSimulator sim;
@@ -180,7 +180,7 @@ contract VerdictRegistryForkTest is ForkBase {
     }
 
     function test_H4_timeBomb_staleThenFlipsAfterReRecord() public {
-        uint256 bomb = block.number + 50;
+        uint256 bomb = block.number + 10;
         address h = _deployHook(type(H4_TimeBomb).creationCode, abi.encode(PM, FEE_BPS, bomb), FLAGS_FEE);
         PoolKey memory k = _pool(h, false);
         assertEq(uint256(reg.recordCanonical(k)), uint256(RegistryVerdict.PASS), "honest before the bomb");

@@ -22,7 +22,7 @@ contract VerdictRegistryCombineTest is Test {
 
     function setUp() public {
         ExitSimulator sim = new ExitSimulator(IPoolManager(address(1)), IPositionManager(address(2)), 3_000_000);
-        reg = new VerdictRegistry(sim, new HookInspector(), 150, 1, 50);
+        reg = new VerdictRegistry(sim, new HookInspector(), 30, 1, 50);
     }
 
     function test_constructorValidation() public {
@@ -38,6 +38,8 @@ contract VerdictRegistryCombineTest is Test {
         new VerdictRegistry(sim, insp, 1, 10_001, 1);
         vm.expectRevert(VerdictRegistry.InvalidConfig.selector);
         new VerdictRegistry(sim, insp, 1, 1, 10_001);
+        vm.expectRevert(VerdictRegistry.InvalidConfig.selector);
+        new VerdictRegistry(sim, insp, 301, 1, 1); // L7: no long windows
     }
 
     function test_combine_passOnlyWhenBothPassAndAdmitted() public view {

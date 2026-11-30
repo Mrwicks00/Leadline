@@ -64,3 +64,6 @@ A curator can no longer send money to a pool the owner has not approved. Still s
 
 ## Update 2026-11-28 — registry shapes (L6)
 A hook that charges only certain ranges or sizes is caught if it charges in any of the four shapes (tested with H11 on small sizes). Still stated: other shapes (a range far from the price, sizes between the tested ones) and hookData-dependent behaviour (H3) are not enumerated; the narrow shape follows the price at record time.
+
+## Update 2026-11-30 — freshness (L7)
+A PASS now lasts at most the window the consumer chose (default 30 blocks, never above 300). Still stated: a hook that flips inside that window is not seen by the registry; anyone can refresh, nobody is paid to; a lender whose window is short sees reverts (fail closed) when nobody re-records.

@@ -15,16 +15,16 @@ contract RevertFeeQuoterAdapterUnitTest is Test {
 
     function setUp() public {
         ExitSimulator sim = new ExitSimulator(IPoolManager(address(1)), IPositionManager(address(2)), 3_000_000);
-        VerdictRegistry reg = new VerdictRegistry(sim, new HookInspector(), 150, 1, 50);
-        adapter = new RevertFeeQuoterAdapter(IPositionManager(address(2)), reg);
+        VerdictRegistry reg = new VerdictRegistry(sim, new HookInspector(), 30, 1, 50);
+        adapter = new RevertFeeQuoterAdapter(IPositionManager(address(2)), reg, 30);
     }
 
     function test_constructorRejectsZero() public {
         VerdictRegistry reg = adapter.registry(); // read first: expectRevert must apply to the constructor call
         vm.expectRevert(RevertFeeQuoterAdapter.ZeroAddress.selector);
-        new RevertFeeQuoterAdapter(IPositionManager(address(0)), reg);
+        new RevertFeeQuoterAdapter(IPositionManager(address(0)), reg, 30);
         vm.expectRevert(RevertFeeQuoterAdapter.ZeroAddress.selector);
-        new RevertFeeQuoterAdapter(IPositionManager(address(2)), VerdictRegistry(address(0)));
+        new RevertFeeQuoterAdapter(IPositionManager(address(2)), VerdictRegistry(address(0)), 30);
     }
 
     function test_owedFor_examples() public view {
@@ -46,5 +46,13 @@ contract RevertFeeQuoterAdapterUnitTest is Test {
         assertLt(owed * 10_000, uint256(gross) * bps + 10_000, "at most one unit over");
         if (bps < 10_000) assertLe(owed, adapter.owedFor(gross, bps + 1));
         if (gross < type(uint128).max) assertLe(owed, adapter.owedFor(uint256(gross) + 1, bps));
+    }
+
+    function test_L7_adapterWindowBounds() public {
+        VerdictRegistry reg = adapter.registry();
+        vm.expectRevert(RevertFeeQuoterAdapter.InvalidConfig.selector);
+        new RevertFeeQuoterAdapter(IPositionManager(address(2)), reg, 0);
+        vm.expectRevert(RevertFeeQuoterAdapter.InvalidConfig.selector);
+        new RevertFeeQuoterAdapter(IPositionManager(address(2)), reg, 301);
     }
 }

@@ -100,3 +100,6 @@ Shipped: `Rehearser` implementation + clone factory use in ExitSimulator, `_fund
 
 ## 2026-11-28 — L6 (task 34)
 Shipped: `canonicalShapes`, per-shape hashes, worst-wins `latest`, 2 new registry tests + one updated. 175 tests pass; limiting `_worst` to one shape fails the new test. Next: task 35 (L7) on owner's go.
+
+## 2026-11-30 — L7 (task 35)
+Shipped: `MAX_WINDOW`, adapter `maxAge` + constructor arg, new tests (window bounds, adapter tighter than registry), windows moved to 30 in tests. Also fixed a stray `uinti256` typo that had appeared in test/unit/VerdictRegistryCombine.t.sol (not in the last commit). 177 tests pass. Next: task 36 (L8) on owner's go.

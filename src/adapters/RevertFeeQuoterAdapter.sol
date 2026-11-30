@@ -31,16 +31,22 @@ contract RevertFeeQuoterAdapter is IPositionFeeQuoter {
 
     IPositionManager public immutable positionManager;
     VerdictRegistry public immutable registry;
+    /// @notice How old (in blocks) a verdict may be for THIS adapter: the lender's own freshness choice, independent
+    /// of the registry's default window.
+    uint64 public immutable maxAge;
 
     error ZeroAddress();
+    error InvalidConfig();
     error UnknownPosition(uint256 tokenId);
-    /// @dev No verdict, or one older than the registry's default window. Call `registry.recordCanonical(key)`.
+    /// @dev No verdict, or one older than this adapter's `maxAge`. Call `registry.recordCanonical(key)`.
     error Unverified(PoolId poolId);
     /// @dev The registry says this pool's exit is not safe; a fee number would mislead.
     error Blocked(PoolId poolId, RegistryVerdict verdict);
 
-    constructor(IPositionManager _positionManager, VerdictRegistry _registry) {
+    constructor(IPositionManager _positionManager, VerdictRegistry _registry, uint64 _maxAge) {
         if (address(_positionManager) == address(0) || address(_registry) == address(0)) revert ZeroAddress();
+        if (_maxAge == 0 || _maxAge > _registry.MAX_WINDOW()) revert InvalidConfig();
+        maxAge = _maxAge;
         positionManager = _positionManager;
         registry = _registry;
     }
@@ -52,7 +58,7 @@ contract RevertFeeQuoterAdapter is IPositionFeeQuoter {
         returns (uint256 owed0, uint256 owed1)
     {
         PoolId id = poolIdOf(tokenId);
-        (RegistryVerdict v, StoredVerdict memory rec) = registry.latest(id);
+        (RegistryVerdict v, StoredVerdict memory rec) = registry.latest(id, maxAge);
         if (v == RegistryVerdict.UNVERIFIED) revert Unverified(id);
         if (v != RegistryVerdict.PASS) revert Blocked(id, v);
         owed0 = owedFor(grossFees0, rec.haircutBps);

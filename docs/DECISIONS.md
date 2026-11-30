@@ -78,3 +78,6 @@ Append only. Format: date — decision — why — source.
 
 ## 2026-11-28 — L6 (task 34): four standard shapes, worst wins
 Shapes: 0 full range 1e18 (the old canonical); 1 one tick-spacing either side of the current price, 1e18; 2 full range 1e12; 3 full range 1e21. `latest` reports the worst shape (BLOCK_ADD > BLOCK_FAILED > BLOCK_LOCK > BLOCK_RISK > BLOCK_FEE > PASS) and UNVERIFIED if any shape is missing or stale, so a lone `record()` of one shape no longer reads as PASS. `recordCanonical` costs about four times the gas. The adapter reads the worst shape's haircut (more conservative). Registry 8.8 KB.
+
+## 2026-11-30 — L7 (task 35): short freshness windows
+Registry constructor rejects a default window above `MAX_WINDOW` = 300 blocks; deploy with 30. The adapter takes its own immutable `maxAge` (1..300) so a lender chooses its own freshness, independent of the registry default. Tests moved from 150 to 30 blocks. The H4 time-bomb limit is unchanged in kind (a flip inside the window is not seen) but the window is five times shorter.
