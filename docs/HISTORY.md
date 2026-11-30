@@ -106,3 +106,6 @@ Shipped: `MAX_WINDOW`, adapter `maxAge` + constructor arg, new tests (window bou
 
 ## 2026-11-30 — L8 (task 36)
 Shipped: `tryQuote` + 2 fork tests (statuses; blocked). Adapter fork suite 17/17, unit suite passes. Next: task 37 (L9) on owner's go.
+
+## 2026-11-30 — L9 (task 37)
+Shipped: measurement test (skipped unless REAL_HOOKS=1) + sample data + docs/REAL_HOOKS.md first section; vault `setDelegateOk`; H13 mock; 1 new fork test. 180 pass, 1 skipped (the measurement). Vault 23,871 B. Next: task 39 (L11) on owner's go; Phase 7 will extend REAL_HOOKS.md.

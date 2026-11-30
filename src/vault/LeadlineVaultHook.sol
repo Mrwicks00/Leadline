@@ -125,6 +125,8 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
     mapping(uint256 tokenId => mapping(address owner => uint256)) public claims;
     /// @notice Pools the owner allows the curator to enter (the vault's own home pool needs no approval).
     mapping(PoolId => bool) public approvedPool;
+    /// @notice Pools whose hook the owner accepts despite a bare DELEGATECALL (a library/immutable delegate, not a proxy).
+    mapping(PoolId => bool) public delegateOk;
     uint256 public lastEntryBlock;
     Position[] internal _positions;
 
@@ -158,6 +160,7 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
 
     event CuratorSet(address indexed curator);
     event PoolApproved(PoolId indexed poolId, bool approved);
+    event DelegateOk(PoolId indexed poolId, bool ok);
     event Deposited(address indexed payer, address indexed receiver, uint256 shares, uint256 paid0, uint256 paid1);
     event Withdrawn(address indexed owner, address indexed receiver, uint256 shares, uint256 out0, uint256 out1);
     event Entered(uint256 indexed index, uint256 tokenId, uint256 paid0, uint256 paid1);
@@ -284,6 +287,16 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         emit PoolApproved(id, ok);
     }
 
+    /// @notice Owner-only (L9): treat this pool's hook as tier T2 instead of T3 when its ONLY upgrade signal is a bare
+    /// DELEGATECALL/CALLCODE (e.g. a hook that delegates to an immutable library). Never applies to hooks with an
+    /// EIP-1967 slot/beacon, a minimal-proxy or EIP-7702 shape, or unknown code. The rehearsal, probes, post-checks and
+    /// the T2 haircut cap all still apply.
+    function setDelegateOk(PoolId id, bool ok) external {
+        if (msg.sender != owner) revert NotOwner();
+        delegateOk[id] = ok;
+        emit DelegateOk(id, ok);
+    }
+
     // ---------------------------------------------------------------- depositors
     /// @notice Buy `shares` pro-rata: adds ceil(L_i*shares/S) to every position + ceil pro-rata idle. Pays what the
     /// PoolManager charges, bounded by `max0`/`max1`. Native ETH: send at least the ETH needed; the rest is refunded.
@@ -385,7 +398,15 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         _requireFreshAndClean();
         // The vault's own home pool is trusted code (and our inspector can't tell its immutable delegate from a proxy:
         // it reads T3), so the tier check is skipped for it; the rehearsal as the vault below still runs.
-        Tier tier = address(rp.key.hooks) == address(this) ? Tier.T1 : inspector.inspectAndCache(address(rp.key.hooks)).tier;
+        Tier tier = Tier.T1;
+        if (address(rp.key.hooks) != address(this)) {
+            Inspection memory ins = inspector.inspectAndCache(address(rp.key.hooks));
+            tier = ins.tier;
+            if (
+                tier == Tier.T3 && delegateOk[rp.key.toId()] && !ins.noCode && !ins.codeTooLarge && !ins.eip1967Slot
+                    && !ins.eip1967Beacon && !ins.eip1167Clone && !ins.eip7702Delegated
+            ) tier = Tier.T2;
+        }
         (uint8 v, uint256 haircutBps, uint256 added0, uint256 added1) = abi.decode(
             _delegate(abi.encodeCall(RehearsalEngine.rehearseV, (rp, toleranceBps))), (uint8, uint256, uint256, uint256)
         );

@@ -72,7 +72,7 @@ Label = honest outcome: CLOSE (fully fixable), REDUCE (bounded, not zero), SAFE-
 | 34 | L6 Registry tests one standard shape — REDUCE | done | `recordCanonical` rehearses 4 shapes (full range, narrow band at the price, small size, large size); `latest` = worst shape, UNVERIFIED if any shape missing/stale. Done 2026-11-28. |
 | 35 | L7 PASS stays valid ~150 blocks — REDUCE | done | Registry window capped at 300 blocks (`MAX_WINDOW`), recommended default 30; adapter has its own immutable `maxAge` (1..300) and reads `latest(id, maxAge)`. Done 2026-11-30. |
 | 36 | L8 Lender valuation reverts when a hook turns bad — CLOSE | done | Non-reverting `tryQuote` (status 0 ok / 1 unknown position / 2 unverified-stale / 3 blocked + verdict); `quoteProtocolFees` stays fail-closed. Done 2026-11-30. |
-| 37 | L9 Safe hooks blocked as proxies — SAFE-SIDE | todo | Measure on real hooks in Phase 7; add a vault-owner codehash override only if real hooks are wrongly blocked |
+| 37 | L9 Safe hooks blocked as proxies — SAFE-SIDE | done | Measured on 134 real mainnet hooks (docs/REAL_HOOKS.md): 9 of 119 safe hooks wrongly T3 (BunniHook, EulerSwap x7, BDeFiHook). Built owner-only `setDelegateOk(poolId)` override (bare DELEGATECALL only, never slot/beacon/clone/7702). Done 2026-11-30. |
 | 38 | L10 Hooks that pull tokens from the sender — REDUCE | done | Same funding fix: the one-off rehearser borrows both tokens (capped by PoolManager holdings) and approves the hook. Done 2026-11-28. |
 | 39 | L11 Extreme-price pools read BLOCK — CLOSE | todo | Size the canonical liquidity from the pool price so amounts always fit |
 

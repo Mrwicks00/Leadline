@@ -70,3 +70,6 @@ A PASS now lasts at most the window the consumer chose (default 30 blocks, never
 
 ## Update 2026-11-30 — lender valuation (L8)
 A lender can now value or liquidate other positions when one pool turns bad (it calls `tryQuote`). Still stated: we can't tell the lender what an unquotable position is worth, and a lender that keeps using the reverting `quoteProtocolFees` still sees reverts.
+
+## Update 2026-11-30 — inspector on real hooks (L9)
+Measured: 7.6% of safe real hooks are wrongly T3 (safe side); 10% of listed-upgradeable hooks are missed (EVHKernel: admin upgrade not visible in bytecode). Owner override added for the first case. Stated: the owner can mistakenly accept a delegating hook that is really controllable by an admin; the in-tx rehearsal, probes and post-checks are what remain. The second case is the existing "storage-based upgrade" limit, not new.

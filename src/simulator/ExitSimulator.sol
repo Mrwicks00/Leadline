@@ -71,6 +71,7 @@ contract ExitSimulator is ExitRehearsal, IUnlockCallback {
         }
     }
 
+
     /// @notice Rehearse deposit + one kind of withdrawal. Never changes persistent state. Runs from a fresh one-off
     /// rehearser (funded by a reverted PoolManager borrow), so the actor hooks see can't be whitelisted in advance.
     function rehearse(RehearseParams calldata p, Path path, ExitPath exitPath)

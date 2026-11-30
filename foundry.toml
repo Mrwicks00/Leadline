@@ -11,7 +11,7 @@ bytecode_hash = "none"
 cbor_metadata = false
 gas_limit = 3000000000
 ffi = true
-fs_permissions = [{ access = "read-write", path = "./deployments" }, { access = "read", path = "./out" }]
+fs_permissions = [{ access = "read", path = "./test/data" }, { access = "read-write", path = "./deployments" }, { access = "read", path = "./out" }]
 # The vault exceeds EIP-170 on the legacy pipeline (31 KB); via_ir brings it to ~23.7 KB. Only the vault (and the
 # files that import it) are compiled with via_ir; everything else stays on the fast legacy pipeline. (DECISIONS 2026-11-20)
 additional_compiler_profiles = [{ name = "vault", via_ir = true, optimizer_runs = 1 }]

@@ -6,6 +6,9 @@ import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 
 import {VaultBase} from "./VaultBase.sol";
 import {LeadlineVaultHook} from "../../src/vault/LeadlineVaultHook.sol";
+import {H5_HookProxy, H5_HookImpl} from "../mocks/hooks/hostile/H5_UpgradeableHook.sol";
+import {H13_ImmutableDelegate, H13_Lib} from "../mocks/hooks/hostile/H13_ImmutableDelegate.sol";
+import {Tier} from "../../src/types/Inspection.sol";
 import {H11_PartialAware} from "../mocks/hooks/hostile/H11_PartialAware.sol";
 
 /// @notice Limit 3 + limit 12 (tasks 31, 40): the REAL deposit and withdrawal amounts are measured against a
@@ -95,5 +98,43 @@ contract LeadlineVaultPostTest is VaultBase {
         vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.PoolNotApproved.selector, k.toId()));
         v.enter(k, TL, TU, L, ""); // revoked: no more money goes in
         _enterIn(v, home2, L / 4); // the vault's own pool never needs approval
+    }
+
+    // ---- limit 9 (task 37): a safe hook that delegates to an immutable library is T3 by bytecode; the owner can accept it
+    function test_L9_ownerCanAcceptBareDelegatecall_butNeverAProxy() public {
+        PoolKey memory home2;
+        LeadlineVaultHook v;
+        (v, home2) = _vaultWith(_probeCfg(2000, 2500, 100, 1000));
+        H13_Lib lib = new H13_Lib();
+        address h = _deployHook(
+            type(H13_ImmutableDelegate).creationCode, abi.encode(PM, address(lib)), Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG
+        );
+        PoolKey memory k = _pool(h, false);
+        _approve(v, k);
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.TierNotAdmitted.selector, Tier.T3));
+        v.enter(k, TL, TU, L / 4, ""); // wrongly blocked by default (the safe side)
+
+        vm.prank(curator);
+        vm.expectRevert(LeadlineVaultHook.NotOwner.selector);
+        v.setDelegateOk(k.toId(), true); // the curator cannot override
+        vm.prank(owner_);
+        v.setDelegateOk(k.toId(), true);
+        vm.prank(curator);
+        v.enter(k, TL, TU, L / 4, ""); // owner accepted it: rehearsal passes, enters
+
+        // a real proxy (EIP-1967 slot) is never overridable
+        H5_HookImpl impl = new H5_HookImpl(PM, 0);
+        address p = _deployHook(
+            type(H5_HookProxy).creationCode, abi.encode(address(impl), address(this)), Hooks.AFTER_REMOVE_LIQUIDITY_FLAG | Hooks.AFTER_REMOVE_LIQUIDITY_RETURNS_DELTA_FLAG
+        );
+        PoolKey memory pk = _pool(p, false);
+        _approve(v, pk);
+        vm.prank(owner_);
+        v.setDelegateOk(pk.toId(), true);
+        vm.roll(block.number + 1);
+        vm.prank(curator);
+        vm.expectRevert(abi.encodeWithSelector(LeadlineVaultHook.TierNotAdmitted.selector, Tier.T3));
+        v.enter(pk, TL, TU, L / 4, "");
     }
 }
