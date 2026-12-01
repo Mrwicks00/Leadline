@@ -26,7 +26,7 @@ Order of work: `docs/BUILD_ORDER.md`.
 ## C. Off-chain
 | # | Task | Status | Notes |
 |---|---|---|---|
-| 9 | Curator bot for demo | todo | |
+| 9 | Curator bot for demo | done | bot/ (TypeScript + viem): records verdicts, enters only what registry + owner allowlist + the vault's own eth_call admit, probes aged positions, exits quarantined. 11 unit tests pass (mock chain; viem encoding checked against cast). Live run on an anvil fork / Unichain Sepolia needs the deployed contracts: part of task 14's done-when. Done 2026-12-01. |
 | 10 | Owner-context fork checker | deferred | Build only if task 24 fails (DECISIONS 2026-11-20) |
 
 ## D. Testing

@@ -118,3 +118,6 @@ Shipped: 3 adversarial/task-24 tests (LeadlineVaultAdversarial), 4 invariants (L
 
 ## 2026-12-01 — Phase 7 (task 13)
 Shipped: `test_rehearseRealHooks` (skipped unless REAL_HOOKS=1), REAL_HOOKS.md Phase 7 section (57 hooks). Normal suite unchanged (190 pass, 2 skipped measurement tests). Needs owner: archive/log RPC key (task 27) to rehearse real pools with liquidity. Next: Phase 8 (curator bot) on owner's go.
+
+## 2026-12-01 — Phase 8 (task 9)
+Shipped: bot/ (tick logic, viem chain layer, CLI with --once/--dry-run, config example, README), 11 tests. Contract suite untouched (190 pass). Live run deferred to Phase 9. Next: Phase 9 (deploy) on owner's go; needs a funded deployer key (task 28).

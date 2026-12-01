@@ -1,0 +1,23 @@
+{
+  "name": "leadline-curator-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Curator bot for the Leadline vault: records verdicts, enters only what the vault admits, probes aged positions.",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "once": "tsx src/index.ts --once",
+    "dry": "tsx src/index.ts --once --dry-run",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

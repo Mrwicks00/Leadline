@@ -1,0 +1,23 @@
+{
+  "vault": "0x0000000000000000000000000000000000000000",
+  "registry": "0x0000000000000000000000000000000000000000",
+  "intervalMs": 30000,
+  "probeAtFraction": 0.5,
+  "autoExitQuarantined": true,
+  "targets": [
+    {
+      "name": "example-normal-pool",
+      "key": {
+        "currency0": "0x0000000000000000000000000000000000000001",
+        "currency1": "0x0000000000000000000000000000000000000002",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "hooks": "0x0000000000000000000000000000000000000003"
+      },
+      "tickLower": -1200,
+      "tickUpper": 1200,
+      "liquidity": "1000000000000000000",
+      "hookData": "0x"
+    }
+  ]
+}
