@@ -30,7 +30,7 @@ contract RealHooksTiersTest is Test {
 
     function test_measureTiers() public {
         if (!vm.envOr("REAL_HOOKS", false)) vm.skip(true);
-        vm.createSelectFork(vm.envOr("MAINNET_RPC", string("https://ethereum-rpc.publicnode.com")), vm.envOr("ETH_BLOCK", uint256(0)));
+        vm.createSelectFork(_rpc(), vm.envOr("ETH_BLOCK", uint256(0)));
         HookInspector insp = new HookInspector();
         string memory json = vm.readFile("test/data/real_hooks_ethereum_sample.json");
         bytes memory raw = vm.parseJson(json);
@@ -75,19 +75,27 @@ contract RealHooksTiersTest is Test {
     }
 
     // ================================================================ task 13: full rehearsal of real hook code
-    IPoolManager constant PM = IPoolManager(0x000000000004444c5dc75cB358380D2e3dE08A90);
-    IPositionManager constant POSM = IPositionManager(0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e);
+    // Ethereum mainnet by default; CHAIN=unichain selects Unichain mainnet (chain 130) and its sample file.
+    IPoolManager PM = IPoolManager(0x000000000004444c5dc75cB358380D2e3dE08A90);
+    IPositionManager POSM = IPositionManager(0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e);
+    bytes4 lastInitErr;
+    string sample = "test/data/real_hooks_ethereum_sample.json";
     uint160 constant SQRT_1_1 = 79228162514264337593543950336;
 
     /// @dev Real hook CODE on Ethereum mainnet, a FRESH pool of two test tokens initialised against it (real pools can't
     /// be enumerated on a public RPC). Prints one line per hook: tier, whether a pool could be initialised, verdict.
     function test_rehearseRealHooks() public {
         if (!vm.envOr("REAL_HOOKS", false)) vm.skip(true);
-        vm.createSelectFork(vm.envOr("MAINNET_RPC", string("https://ethereum-rpc.publicnode.com")), vm.envOr("ETH_BLOCK", uint256(0)));
+        vm.createSelectFork(_rpc(), vm.envOr("ETH_BLOCK", uint256(0)));
+        if (keccak256(bytes(vm.envOr("CHAIN", string("ethereum")))) == keccak256("unichain")) {
+            PM = IPoolManager(0x1F98400000000000000000000000000000000004);
+            POSM = IPositionManager(0x4529A01c7A0410167c5740C487A8DE60232617bf);
+            sample = "test/data/real_hooks_unichain_sample.json";
+        }
         HookInspector insp = new HookInspector();
         ExitSimulator sim = new ExitSimulator(PM, POSM, 3_000_000);
         VerdictRegistry reg = new VerdictRegistry(sim, insp, 30, 1, 50);
-        Row[] memory rows = abi.decode(vm.parseJson(vm.readFile("test/data/real_hooks_ethereum_sample.json")), (Row[]));
+        Row[] memory rows = abi.decode(vm.parseJson(vm.readFile(sample)), (Row[]));
         ForkToken a = new ForkToken("A");
         ForkToken b = new ForkToken("B");
         (address lo, address hi) = address(a) < address(b) ? (address(a), address(b)) : (address(b), address(a));
@@ -119,7 +127,7 @@ contract RealHooksTiersTest is Test {
             ok = _init(k);
         }
         if (!ok) {
-            console2.log(string.concat(head, " | INIT_FAILED (hook rejects a plain test pool)"));
+            console2.log(string.concat(head, " | INIT_FAILED (hook rejects a plain test pool) err=", vm.toString(lastInitErr)));
             return;
         }
         try reg.recordCanonical(k) returns (RegistryVerdict v) {
@@ -135,10 +143,17 @@ contract RealHooksTiersTest is Test {
         }
     }
 
+    /// @dev Unichain mainnet (CHAIN=unichain) uses MAINNET_RPC from .env (chain 130); Ethereum uses ETH_RPC or a public node.
+    function _rpc() internal view returns (string memory) {
+        if (keccak256(bytes(vm.envOr("CHAIN", string("ethereum")))) == keccak256("unichain")) return vm.envString("MAINNET_RPC");
+        return vm.envOr("ETH_RPC", string("https://ethereum-rpc.publicnode.com"));
+    }
+
     function _init(PoolKey memory k) internal returns (bool) {
         try PM.initialize(k, SQRT_1_1) {
             return true;
-        } catch {
+        } catch (bytes memory e) {
+            lastInitErr = e.length >= 4 ? bytes4(e) : bytes4(0);
             return false;
         }
     }

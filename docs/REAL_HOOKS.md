@@ -69,3 +69,11 @@ AggHook, BDeFiHook, BunniHook, ClankerHookStaticFee, Claus, DaemonHook, DualPool
 - At least one real hook with **removal flags and `afterRemoveLiquidityReturnsDelta`** (VolatilityGuardHookV2, AICEHook, HaloHook) is rehearsed through add + both exits and **passes with a 0 bps haircut**: a flag-only scanner would have flagged all three; the rehearsal shows what actually comes back.
 - No hook in this sample charged an exit fee or locked exits on a fresh pool. That is NOT evidence that they never do (a hook that charges only established pools or only other callers, H2/H3/H4, is not visible on a fresh pool).
 - The two limits above (fresh pool, per-pool-setup hooks) are listed in THREAT_MODEL.
+
+
+## Phase 7 addendum: Unichain mainnet (chain 130), block 65373844
+Same method and same caveat as above (real hook code, fresh test-token pool on a fork; not real pools). Sample: 20 hooks with removal flags + 40 other liquidity-callback hooks from the hooklist (`test/data/real_hooks_unichain_sample.json`). Rerun: `CHAIN=unichain ETH_BLOCK=<head-5> REAL_HOOKS=1 forge test --match-test test_rehearseRealHooks -vv` (uses `MAINNET_RPC` = Unichain from `.env`).
+
+- 60 hooks tried; **49 cannot initialise any pool** (`HookAddressNotValid`: the address bits are inconsistent, e.g. a return-delta flag without its action flag, so no v4 pool can ever use them). 11 initialised.
+- Of the 11: **4 PASS** (EnhancedFeeDistributionHookV2, Counter, Aegis v3 Hook, LiquidityPenaltyHook), **4 BLOCK_RISK** (GridHook x4: rehearsal passes, inspector says T3 because of a bare DELEGATECALL: exactly the L9 case, the vault owner can accept it with `setDelegateOk`), **2 BLOCK_ADD** (TornadoHook, one EnhancedFeeDistributionHookV2 instance: the add reverts on a pool they have not been set up for), **1 BLOCK_LOCK** (EMADynamicFeeHook: the exit reverts on our fresh pool; a real pool configured for it may behave differently).
+- A first run of this sample without a pinned block read BLOCK_FAILED for 5 hooks; the same hooks rehearsed directly passed. That run was discarded (unpinned fork); results here are from the pinned rerun.
