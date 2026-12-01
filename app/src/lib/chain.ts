@@ -51,12 +51,13 @@ const SEVERITY = [0, 1, 2, 4, 3]; // PASS, FEE, LOCK, ADD, FAILED: higher = wors
 
 export type Report = {
   verdict: number; added0: bigint; added1: bigint; returned0: bigint; returned1: bigint;
-  haircutBps: bigint; addReverted: boolean; removeReverted: boolean; outOfGas: boolean;
+  haircutBps: bigint; addReverted: boolean; removeReverted: boolean; outOfGas: boolean; addSelector: string;
   gasUsedAdd: bigint; gasUsedRemove: bigint; blockNumber: bigint;
 };
 export type Sounding = {
   key: Key; poolId: `0x${string}`; decrease: Report; burn: Report;
   tier: number; upgradeable: boolean; delegatecall: boolean; hasOwner: boolean; returnDelta: boolean;
+  note?: "no-code" | "no-pool";
   overall: "PASS" | "BLOCK_FEE" | "BLOCK_LOCK" | "BLOCK_ADD" | "BLOCK_FAILED" | "BLOCK_RISK";
   haircutBps: number; block: bigint;
 };
@@ -70,7 +71,12 @@ export function overallOf(dec: number, burn: number, tier: number, bps: number):
 }
 
 /** Rehearse deposit + both exits as a read-only call, then undo. Nothing is sent, nothing is spent. */
+export class NoHook extends Error {}
+export const POOL_NOT_INITIALIZED = "0x486aa307";
+
 export async function sound(key: Key): Promise<Sounding> {
+  const code = await client.getCode({ address: key.hooks });
+  if (!code || code === "0x") throw new NoHook(`There is no contract at ${key.hooks} on Unichain Sepolia. This page rehearses hooks deployed on that chain.`);
   const params = await client.readContract({ address: D.VerdictRegistry!, abi: registryAbi, functionName: "canonicalParams", args: [key] });
   const [sim, ins, block] = await Promise.all([
     client.simulateContract({ address: D.ExitSimulator!, abi: simulatorAbi, functionName: "rehearseBoth", args: [params], gas: 45_000_000n }),
@@ -80,10 +86,12 @@ export async function sound(key: Key): Promise<Sounding> {
   const [d, b] = sim.result;
   const pick = (r: typeof d): Report => ({
     verdict: Number(r.verdict), added0: r.added0, added1: r.added1, returned0: r.returned0, returned1: r.returned1,
-    haircutBps: r.haircutBps, addReverted: r.addReverted, removeReverted: r.removeReverted, outOfGas: r.outOfGas,
+    haircutBps: r.haircutBps, addReverted: r.addReverted, removeReverted: r.removeReverted, outOfGas: r.outOfGas, addSelector: r.addRevertSelector,
     gasUsedAdd: r.gasUsedAdd, gasUsedRemove: r.gasUsedRemove, blockNumber: r.blockNumber,
   });
   const decrease = pick(d), burn = pick(b);
+  if (decrease.addReverted && decrease.addSelector === POOL_NOT_INITIALIZED)
+    throw new NoHook("This hook has code, but no pool exists for it with the demo tokens (fee 0.30%, tick spacing 60). Create that pool on the PoolManager first, then sound it again.");
   const bps = Number(decrease.haircutBps > burn.haircutBps ? decrease.haircutBps : burn.haircutBps);
   const tier = Number(ins.tier);
   return {

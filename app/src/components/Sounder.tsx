@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { D, EXPLORER, PRESETS, TIERS, VERDICTS, demoKey, fmt, short, sound, type Sounding } from "@/lib/chain";
+import { D, EXPLORER, NoHook, PRESETS, TIERS, VERDICTS, demoKey, short, sound, type Sounding } from "@/lib/chain";
 import Rod from "./Rod";
 import Stamp from "./Stamp";
 
@@ -40,6 +40,10 @@ export default function Sounder() {
       setRes(await sound(demoKey(hook)));
       setLabel(name);
     } catch (e) {
+      if (e instanceof NoHook) {
+        setErr(e.message);
+        return;
+      }
       const m = (e as Error).message.split("\n")[0] ?? "";
       setErr(
         /gas|limit|timeout|429|rate/i.test(m)
