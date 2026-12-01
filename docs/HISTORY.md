@@ -124,3 +124,6 @@ Shipped: bot/ (tick logic, viem chain layer, CLI with --once/--dry-run, config e
 
 ## 2026-12-01 — Phase 9 (task 14)
 Shipped: script/Deploy.s.sol; live deployment (deployments/unichain-sepolia.json with tx hashes); bot run live (bot/LIVE_RUN_2026-12-01.log) and on a fork; bot fixes (read at record block, no re-entry, key without 0x, gas estimate + 30%). Blockscout verification was rate-limited ("Too many requests") during the script run; a slow retry is running; contracts are deployed and callable regardless. Bot tests 12 pass; contract tests unchanged (190). Next: Phase 10 (frontend, demo, README) on owner's go.
+
+## 2026-12-01 — Phase 10 (tasks 15, 16, 18)
+Shipped: app/ (Next.js, builds clean, desktop and mobile screenshots reviewed, four presets verified), docs/DEMO.md rewritten, README rewritten. Contract and bot tests unchanged. Next: Phase 11 (submission drafts) on owner's go; owner still needs to record the video and submit.

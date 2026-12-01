@@ -1,0 +1,51 @@
+{
+  "chainId": 1301,
+  "network": "Unichain Sepolia",
+  "rpc": "https://sepolia.unichain.org",
+  "source": "https://docs.uniswap.org/contracts/v4/deployments (Unichain Sepolia: 1301)",
+  "verifiedOnForkBlock": 68304454,
+  "verifiedOn": "2026-11-20",
+  "uniswapV4": {
+    "PoolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
+    "PositionManager": "0xf969Aee60879C54bAAed9F3eD26147Db216Fd664",
+    "StateView": "0xc199F1072a74D4e905ABa1A84d9a45E2546B6222",
+    "V4Quoter": "0x572B9cDBcd8c2b8F3Fe849B9d250F35284455d7f",
+    "Permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    "UniversalRouter": "0xf70536B3bcC1bD1a972dc186A2cf84cC6da6Be5D",
+    "UniversalRouter_2_1_2": "0xDf38F24fE153761634Be942F9d859f3DBA857E95",
+    "PoolModifyLiquidityTest": "0x5fa728C0A5cfd51BEe4B060773f50554c0C8A7AB",
+    "PoolSwapTest": "0x9140a78c1A137c7fF1c151EC8231272aF78a99A4"
+  },
+  "leadline": {
+    "ExitMath": "0x92ED6528ddD832384FA3439CD6DD28BD78b72E07",
+    "ExitSimulator": "0x440F1D0CDf1477f123781c56f8B0A797B7de1604",
+    "HookInspector": "0xe8b716ce7e776E45982775575955bCA77A82829F",
+    "LeadlineVaultHook": "0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00",
+    "RevertFeeQuoterAdapter": "0xbD0436733498b56A45EEB8C106843eC7D39356b0",
+    "VerdictRegistry": "0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4",
+    "deployer": "0x03f46e4894d619F886407Ea6a59f7e955Ed91dE9",
+    "hookAdminFlip": "0x5bBbab44BaE1C00b1415A0C3037Dc719e8c24101",
+    "hookExitFee500bps": "0x9eca6C7A3bd065b60AB24BCD7451cE69cf060101",
+    "hookExitLock": "0xfc6b3527E120D64De41eDE7aa055C42492dd4200",
+    "hookNormal": "0x84201fdf3B02D9EA0cC557239b35d66aAae00300",
+    "tokenA": "0x84469494a79537902b9B9c8Be5331380b6CD897d",
+    "tokenB": "0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d"
+  },
+  "leadline_txs": {
+    "tokenB": "0xbe659296724b25f23dce1c7298c82f10c0c08130e0b07827d861b192e2330b27",
+    "tokenA": "0x911e1f504847612b5b582832166493ceaefc0d5a9f58fdd7bf26aeb72039f7f9",
+    "ExitSimulator": "0x37c5578ab548d9c3fd3fc3ad9de7dd39a247aed8c2c3fe9b4fcf65d7c2a7fbe1",
+    "HookInspector": "0x9112b705051ad6f45156e1bf980caa51af78d8fcca8d625f567fd8ac286d2b52",
+    "ExitMath": "0x5f99f4e7968f533ec4d9bf0ddd0c8ea1540fb32fdce9798971ef49ee63abb33c",
+    "VerdictRegistry": "0x362d3ac63a5a02b0af6b2a985f0b5d58962697da7a677837fa23c675c2b86671",
+    "RevertFeeQuoterAdapter": "0xe43dddb0f0126ed398b8b81268ad066f6bb20cb54de4d8271cbfc6dd5cd32074",
+    "LeadlineVaultHook": "0xa6756e93fdd4a72d8d82ecac8cd299474bae82213689dc1d7bc4009c91b0000e",
+    "hookNormal": "0x029063108e474ea27c41319311401f7084952fcf00e1e1427283bf216ac6164b",
+    "hookExitFee500bps": "0x4ec2e6399216d43638d0f35c13f566022fc2ea7392e3087397aa0647d661eae0",
+    "hookExitLock": "0xa816027b25859bb20100db8e71b520f56d4f14704ee2eaf7dba75f8e2c8a386e",
+    "hookAdminFlip": "0x1197a9d4c79c750996154387a09d28225438e35bac6ca1f17e6d2a9966b3bc40"
+  },
+  "deployedOn": "2026-12-01",
+  "explorer": "https://unichain-sepolia.blockscout.com",
+  "leadline_note": "tokens are open-mint demo tokens; owner = curator = deployer for the demo"
+}

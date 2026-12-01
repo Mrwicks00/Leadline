@@ -45,10 +45,10 @@ Order of work: `docs/BUILD_ORDER.md`.
 ## F. Demo & submission
 | # | Task | Status | Notes |
 |---|---|---|---|
-| 15 | Minimal frontend (pool → exit report; vault view) | todo | |
-| 16 | Demo script (pass / block fee / block lock / hostile hook as limit) | todo | |
+| 15 | Minimal frontend (pool → exit report; vault view) | done | app/ (Next.js 15, viem, self-hosted fonts): live sounding of any hook against the deployment (read-only call), four demo pools, vault book from the chain. Builds clean; screenshots checked desktop + mobile. Done 2026-12-01. |
+| 16 | Demo script (pass / block fee / block lock / hostile hook as limit) | done | docs/DEMO.md: eight steps against the live deployment, including the admin-switch flip and the bot's probe + quarantine + exit. Done 2026-12-01. |
 | 17 | Video — own voice, clean audio | todo | **Owner records.** Claude Code prepares talking points (not a word-for-word script) in docs/submission/ |
-| 18 | README: architecture, threat model, limitations, integration | todo | |
+| 18 | README: architecture, threat model, limitations, integration | done | README.md rewritten for judges (what, how, tested, limits, integrate, deployed addresses, run). Done 2026-12-01. |
 | 19 | Atrium progress updates (2) + final submission | todo | **Owner submits.** Claude Code drafts the text in docs/submission/. Use HK-UHI11-1301 |
 
 ## H. Housekeeping (added 2026-11-20)
