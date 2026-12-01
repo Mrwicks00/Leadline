@@ -40,7 +40,7 @@ Order of work: `docs/BUILD_ORDER.md`.
 ## E. Deployment
 | # | Task | Status | Notes |
 |---|---|---|---|
-| 14 | Unichain Sepolia deploy (mine hook address, verify, record proof) | todo | |
+| 14 | Unichain Sepolia deploy (mine hook address, verify, record proof) | done | Deployed 2026-12-01 (vault 0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00, registry 0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4); addresses + tx hashes in deployments/unichain-sepolia.json; bot ran live (bot/LIVE_RUN_2026-12-01.log). Source verification on the explorer: see HISTORY (the explorer rate-limits). |
 
 ## F. Demo & submission
 | # | Task | Status | Notes |

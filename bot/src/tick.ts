@@ -33,6 +33,7 @@ export async function runTick(chain: Chain, cfg: Config, opts: TickOptions, log:
   const block = await chain.blockNumber();
   log(`tick @ block ${block}${opts.dryRun ? " (dry run: no transactions)" : ""}`);
 
+  const held = await chain.positions();
   for (const t of cfg.targets) {
     const id = chain.poolId(t.key);
     let { verdict, rec } = await chain.latest(id);
@@ -43,10 +44,10 @@ export async function runTick(chain: Chain, cfg: Config, opts: TickOptions, log:
         continue;
       }
       try {
-        const { hash } = await chain.recordCanonical(t.key);
+        const { hash, block: recBlock } = await chain.recordCanonical(t.key);
         res.recorded.push(t.name);
         log(`[${t.name}] recorded (tx ${hash})`);
-        ({ verdict, rec } = await chain.latest(id));
+        ({ verdict, rec } = await chain.latest(id, recBlock)); // read AT the recording block: a load-balanced RPC node may lag
       } catch (e) {
         res.refused.push({ target: t.name, reason: `record failed: ${(e as Error).message.split("\n")[0]}` });
         log(`[${t.name}] record failed: ${(e as Error).message.split("\n")[0]}`);
@@ -68,6 +69,10 @@ export async function runTick(chain: Chain, cfg: Config, opts: TickOptions, log:
       const why = "pool is not on the owner's allowlist (vault.approvedPool)";
       res.refused.push({ target: t.name, reason: why });
       log(`[${t.name}] SKIP: ${why}`);
+      continue;
+    }
+    if (held.some((p) => p.poolId === id && p.liquidity > 0n)) {
+      log(`[${t.name}] already holds a position in this pool: not entering again`);
       continue;
     }
     const revert = await chain.simulateEnter(t);

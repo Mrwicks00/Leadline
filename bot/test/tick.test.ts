@@ -55,6 +55,14 @@ describe("runTick", () => {
     expect(m.calls).toEqual(["enter"]);
   });
 
+  it("does not enter a pool it already holds", async () => {
+    const m = mock({ positions: [{ index: 0, poolId: "0xabc", tokenId: 1n, liquidity: 5n, lastProbeBlock: 999n, quarantined: false, earmarked: 0n }] });
+    const { r, lines } = await run(m);
+    expect(m.calls).toEqual([]);
+    expect(r.entered).toEqual([]);
+    expect(lines.join("\n")).toContain("already holds");
+  });
+
   it("records first when the verdict is UNVERIFIED, then enters if it passes", async () => {
     const m = mock({ verdict: [0, 1] });
     const { r } = await run(m);

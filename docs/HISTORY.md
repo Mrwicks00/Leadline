@@ -121,3 +121,6 @@ Shipped: `test_rehearseRealHooks` (skipped unless REAL_HOOKS=1), REAL_HOOKS.md P
 
 ## 2026-12-01 — Phase 8 (task 9)
 Shipped: bot/ (tick logic, viem chain layer, CLI with --once/--dry-run, config example, README), 11 tests. Contract suite untouched (190 pass). Live run deferred to Phase 9. Next: Phase 9 (deploy) on owner's go; needs a funded deployer key (task 28).
+
+## 2026-12-01 — Phase 9 (task 14)
+Shipped: script/Deploy.s.sol; live deployment (deployments/unichain-sepolia.json with tx hashes); bot run live (bot/LIVE_RUN_2026-12-01.log) and on a fork; bot fixes (read at record block, no re-entry, key without 0x, gas estimate + 30%). Blockscout verification was rate-limited ("Too many requests") during the script run; a slow retry is running; contracts are deployed and callable regardless. Bot tests 12 pass; contract tests unchanged (190). Next: Phase 10 (frontend, demo, README) on owner's go.

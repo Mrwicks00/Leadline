@@ -1,0 +1,65 @@
+{
+ "vault": "0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00",
+ "registry": "0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4",
+ "intervalMs": 15000,
+ "probeAtFraction": 0.5,
+ "autoExitQuarantined": true,
+ "targets": [
+  {
+   "name": "normal-hook",
+   "key": {
+    "currency0": "0x84469494a79537902b9B9c8Be5331380b6CD897d",
+    "currency1": "0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0x84201fdf3B02D9EA0cC557239b35d66aAae00300"
+   },
+   "tickLower": -1200,
+   "tickUpper": 1200,
+   "liquidity": "20000000000000000000",
+   "hookData": "0x"
+  },
+  {
+   "name": "exit-fee-hook (5%)",
+   "key": {
+    "currency0": "0x84469494a79537902b9B9c8Be5331380b6CD897d",
+    "currency1": "0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0x9eca6C7A3bd065b60AB24BCD7451cE69cf060101"
+   },
+   "tickLower": -1200,
+   "tickUpper": 1200,
+   "liquidity": "20000000000000000000",
+   "hookData": "0x"
+  },
+  {
+   "name": "exit-lock-hook",
+   "key": {
+    "currency0": "0x84469494a79537902b9B9c8Be5331380b6CD897d",
+    "currency1": "0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0xfc6b3527E120D64De41eDE7aa055C42492dd4200"
+   },
+   "tickLower": -1200,
+   "tickUpper": 1200,
+   "liquidity": "20000000000000000000",
+   "hookData": "0x"
+  },
+  {
+   "name": "admin-flip-hook",
+   "key": {
+    "currency0": "0x84469494a79537902b9B9c8Be5331380b6CD897d",
+    "currency1": "0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0x5bBbab44BaE1C00b1415A0C3037Dc719e8c24101"
+   },
+   "tickLower": -1200,
+   "tickUpper": 1200,
+   "liquidity": "20000000000000000000",
+   "hookData": "0x"
+  }
+ ]
+}

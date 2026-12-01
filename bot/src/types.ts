@@ -55,8 +55,8 @@ export interface PositionView {
 export interface Chain {
   blockNumber(): Promise<bigint>;
   poolId(key: PoolKey): `0x${string}`;
-  latest(id: `0x${string}`): Promise<{ verdict: number; rec: StoredVerdict }>;
-  recordCanonical(key: PoolKey): Promise<{ hash: `0x${string}` }>;
+  latest(id: `0x${string}`, atBlock?: bigint): Promise<{ verdict: number; rec: StoredVerdict }>;
+  recordCanonical(key: PoolKey): Promise<{ hash: `0x${string}`; block?: bigint }>;
   approvedPool(id: `0x${string}`): Promise<boolean>;
   probeMaxAge(): Promise<bigint>;
   positions(): Promise<PositionView[]>;

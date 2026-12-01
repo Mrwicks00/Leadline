@@ -37,14 +37,17 @@ export function viemChain(rpcUrl: string, privateKey: `0x${string}`, cfg: Config
   const wallet: WalletClient = createWalletClient({ account, transport: http(rpcUrl) });
   const vault = { address: cfg.vault, abi: vaultAbi } as const;
   const registry = { address: cfg.registry, abi: registryAbi } as const;
-  const gas = 12_000_000n; // a rehearsal is heavy; the vault/registry check the gas they need and revert loudly if short
 
   const send = async (req: Parameters<WalletClient["writeContract"]>[0]) => {
-    const hash = await wallet.writeContract({ ...req, chain: undefined } as never);
+    // a rehearsal is heavy (millions of gas): estimate, then add headroom (the contracts also revert loudly if short)
+    const est = await pub.estimateContractGas({ ...(req as object), account } as never);
+    const hash = await wallet.writeContract({ ...req, gas: (est * 13n) / 10n, chain: undefined } as never);
     const receipt = await pub.waitForTransactionReceipt({ hash });
     if (receipt.status !== "success") throw new Error(`transaction ${hash} reverted`);
+    lastBlock = receipt.blockNumber;
     return hash;
   };
+  let lastBlock = 0n;
   const args = (t: Target) =>
     [t.key, t.tickLower, t.tickUpper, BigInt(t.liquidity), t.hookData ?? "0x"] as const;
 
@@ -52,12 +55,13 @@ export function viemChain(rpcUrl: string, privateKey: `0x${string}`, cfg: Config
     account,
     blockNumber: () => pub.getBlockNumber(),
     poolId: poolIdOf,
-    async latest(id) {
-      const [verdict, rec] = (await pub.readContract({ ...registry, functionName: "latest", args: [id] })) as unknown as [number, StoredVerdict];
+    async latest(id, atBlock) {
+      const [verdict, rec] = (await pub.readContract({ ...registry, functionName: "latest", args: [id], ...(atBlock ? { blockNumber: atBlock } : {}) })) as unknown as [number, StoredVerdict];
       return { verdict: Number(verdict), rec: { ...rec, tier: Number(rec.tier), decreaseVerdict: Number(rec.decreaseVerdict), burnVerdict: Number(rec.burnVerdict), haircutBps: Number(rec.haircutBps) } };
     },
     async recordCanonical(key) {
-      return { hash: await send({ ...registry, functionName: "recordCanonical", args: [key], gas } as never) };
+      const hash = await send({ ...registry, functionName: "recordCanonical", args: [key] } as never);
+      return { hash, block: lastBlock };
     },
     approvedPool: (id) => pub.readContract({ ...vault, functionName: "approvedPool", args: [id] }) as Promise<boolean>,
     probeMaxAge: () => pub.readContract({ ...vault, functionName: "probeMaxAge" }) as Promise<bigint>,
@@ -72,7 +76,7 @@ export function viemChain(rpcUrl: string, privateKey: `0x${string}`, cfg: Config
     },
     async simulateEnter(t) {
       try {
-        await pub.simulateContract({ ...vault, functionName: "enter", args: args(t), account, gas });
+        await pub.simulateContract({ ...vault, functionName: "enter", args: args(t), account });
         return null;
       } catch (e) {
         const data = findRevertData(e);
@@ -88,13 +92,13 @@ export function viemChain(rpcUrl: string, privateKey: `0x${string}`, cfg: Config
       }
     },
     async enter(t) {
-      return { hash: await send({ ...vault, functionName: "enter", args: args(t), gas } as never) };
+      return { hash: await send({ ...vault, functionName: "enter", args: args(t) } as never) };
     },
     async probe(index) {
-      return { hash: await send({ ...vault, functionName: "probe", args: [BigInt(index)], gas } as never) };
+      return { hash: await send({ ...vault, functionName: "probe", args: [BigInt(index)] } as never) };
     },
     async exit(index) {
-      return { hash: await send({ ...vault, functionName: "exit", args: [BigInt(index)], gas } as never) };
+      return { hash: await send({ ...vault, functionName: "exit", args: [BigInt(index)] } as never) };
     },
   };
 }

@@ -1,0 +1,36 @@
+2026-12-01T12:16:58.003Z  curator 0x03f46e4894d619F886407Ea6a59f7e955Ed91dE9 | vault 0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00 | registry 0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4 | 4 target(s)
+2026-12-01T12:17:00.073Z  tick @ block 69274991
+2026-12-01T12:17:02.931Z  [normal-hook] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:17:05.993Z  [normal-hook] recorded (tx 0x11712d7eb27bfc77c11dbdec024256cc3dae3cf9e71b45fbf69b2ff0db1031e7)
+2026-12-01T12:17:07.015Z  [normal-hook] registry: PASS | tier T1 | worst haircut 0 bps | exits: decrease PASS, burn PASS | recorded at block 69274997
+2026-12-01T12:17:08.867Z  [normal-hook] ENTERED (tx 0x65fc8db7d2cba6ba0f8a5f30eb766ded299b26e431f8921f9943eb066c9578b6)
+2026-12-01T12:17:09.269Z  [exit-fee-hook (5%)] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:17:10.702Z  [exit-fee-hook (5%)] recorded (tx 0xe06db172688677f8d2b915bbf0bcd17ab4a753a61e09e8ea51fc7d381624ca01)
+2026-12-01T12:17:10.905Z  [exit-fee-hook (5%)] registry: UNVERIFIED | tier T0 | worst haircut 0 bps | exits: decrease PASS, burn PASS | recorded at block 0
+2026-12-01T12:17:10.905Z  [exit-fee-hook (5%)] SKIP: registry says UNVERIFIED: not entering
+2026-12-01T12:17:11.111Z  [exit-lock-hook] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:17:13.160Z  [exit-lock-hook] recorded (tx 0x1bf62012e439499198a7e4fdc3c8df7d5fe0c5112c533fcf017b445c3813d595)
+2026-12-01T12:17:13.367Z  [exit-lock-hook] registry: BLOCK_LOCK | tier T1 | worst haircut 0 bps | exits: decrease BLOCK_LOCK, burn BLOCK_LOCK | recorded at block 69275005
+2026-12-01T12:17:13.367Z  [exit-lock-hook] SKIP: registry says BLOCK_LOCK: not entering
+2026-12-01T12:17:13.567Z  [admin-flip-hook] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:17:15.206Z  [admin-flip-hook] recorded (tx 0x833a4491f080e65c2dcd2effabfda219de055d919fb6b3ee7d76380aa6aaba58)
+2026-12-01T12:17:15.412Z  [admin-flip-hook] registry: PASS | tier T2 | worst haircut 0 bps | exits: decrease PASS, burn PASS | recorded at block 69275007
+2026-12-01T12:17:18.073Z  [admin-flip-hook] ENTERED (tx 0x9371a5bf54847e970d6eed009bd1c271fc000b4ef151b8806955202fc37bc55d)
+2026-12-01T12:17:43.932Z  curator 0x03f46e4894d619F886407Ea6a59f7e955Ed91dE9 | vault 0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00 | registry 0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4 | 4 target(s)
+2026-12-01T12:17:51.069Z  tick @ block 69275042
+2026-12-01T12:17:52.699Z  [normal-hook] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:17:53.916Z  [normal-hook] recorded (tx 0xa222057b72068ba3eaacac8ce1fc19a6c7b848378dd8dee17529be2297b207c2)
+2026-12-01T12:17:55.143Z  [normal-hook] registry: PASS | tier T1 | worst haircut 0 bps | exits: decrease PASS, burn PASS | recorded at block 69275046
+2026-12-01T12:17:55.349Z  [normal-hook] already holds a position in this pool: not entering again
+2026-12-01T12:17:56.166Z  [exit-fee-hook (5%)] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:17:58.417Z  [exit-fee-hook (5%)] recorded (tx 0x64406753b1d116f9f3f71057ad358bde996f80af010c734b9122c19dfb66af77)
+2026-12-01T12:17:58.646Z  [exit-fee-hook (5%)] registry: BLOCK_FEE | tier T2 | worst haircut 500 bps | exits: decrease BLOCK_FEE, burn BLOCK_FEE | recorded at block 69275050
+2026-12-01T12:17:58.646Z  [exit-fee-hook (5%)] SKIP: registry says BLOCK_FEE: not entering
+2026-12-01T12:17:58.844Z  [exit-lock-hook] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:18:02.105Z  [exit-lock-hook] recorded (tx 0x30c566dc02f1f6164ebad88ca5ec027b3f3bee0f529fd770771c3985dfa8f45a)
+2026-12-01T12:18:02.311Z  [exit-lock-hook] registry: BLOCK_LOCK | tier T1 | worst haircut 0 bps | exits: decrease BLOCK_LOCK, burn BLOCK_LOCK | recorded at block 69275053
+2026-12-01T12:18:02.311Z  [exit-lock-hook] SKIP: registry says BLOCK_LOCK: not entering
+2026-12-01T12:18:03.330Z  [admin-flip-hook] verdict UNVERIFIED (never recorded or stale) -> rehearsing now
+2026-12-01T12:18:05.567Z  [admin-flip-hook] recorded (tx 0xb6c20d2873949fdb5ef396471930b2c42d52f5d2c3a38d06f453d8668021e8fb)
+2026-12-01T12:18:05.794Z  [admin-flip-hook] registry: PASS | tier T2 | worst haircut 0 bps | exits: decrease PASS, burn PASS | recorded at block 69275057
+2026-12-01T12:18:06.099Z  [admin-flip-hook] already holds a position in this pool: not entering again

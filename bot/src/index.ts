@@ -10,7 +10,8 @@ const flag = (n: string) => argv.includes(n);
 const cfgPath = argv.includes("--config") ? argv[argv.indexOf("--config") + 1]! : "config.json";
 const cfg: Config = JSON.parse(readFileSync(cfgPath, "utf8"));
 const rpc = process.env.RPC_URL ?? process.env.UNICHAIN_SEPOLIA_RPC;
-const pk = (process.env.CURATOR_PRIVATE_KEY ?? process.env.PRIVATE_KEY) as `0x${string}` | undefined;
+const rawKey = process.env.CURATOR_PRIVATE_KEY ?? process.env.PRIVATE_KEY;
+const pk = (rawKey && !rawKey.startsWith("0x") ? `0x${rawKey}` : rawKey) as `0x${string}` | undefined;
 if (!rpc) throw new Error("set RPC_URL (anvil fork or Unichain Sepolia)");
 if (!pk) throw new Error("set CURATOR_PRIVATE_KEY (the vault's curator key)");
 
