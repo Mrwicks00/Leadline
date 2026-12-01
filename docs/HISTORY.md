@@ -127,3 +127,6 @@ Shipped: script/Deploy.s.sol; live deployment (deployments/unichain-sepolia.json
 
 ## 2026-12-01 — Phase 10 (tasks 15, 16, 18)
 Shipped: app/ (Next.js, builds clean, desktop and mobile screenshots reviewed, four presets verified), docs/DEMO.md rewritten, README rewritten. Contract and bot tests unchanged. Next: Phase 11 (submission drafts) on owner's go; owner still needs to record the video and submit.
+
+## 2026-12-01 — Slide deck (owner request)
+deck/Leadline-deck.pptx: 10 slides, plain design, notes per slide (problem, idea, what we built, how the vault protects depositors, tests with screenshots of the real test run, hostile hooks, real hooks by name, live deployment with a site screenshot, limits and next). Built from deck/build2.js; screenshots in deck/shots (terminal output rendered from the real forge and vitest runs). A first, more decorated version was replaced at the owner's request. No PowerPoint or LibreOffice on this machine: validated the file structure, not the rendering.
