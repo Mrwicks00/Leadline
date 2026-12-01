@@ -115,3 +115,6 @@ Shipped: price-sized liquidity (`sizedLiquidity`, `canonicalParams(key)` now vie
 
 ## 2026-12-01 — Phase 6 (tasks 11, 12, 24)
 Shipped: 3 adversarial/task-24 tests (LeadlineVaultAdversarial), 4 invariants (LeadlineVaultInvariant), H14_GasAware, and a vault fix (same-gas-cap real moves). 190 tests pass, 1 skipped. Vault 24,172 B (404 spare). Task 24 passed so task 10 stays deferred. Next: Phase 7 (real hooks) on owner's go.
+
+## 2026-12-01 — Phase 7 (task 13)
+Shipped: `test_rehearseRealHooks` (skipped unless REAL_HOOKS=1), REAL_HOOKS.md Phase 7 section (57 hooks). Normal suite unchanged (190 pass, 2 skipped measurement tests). Needs owner: archive/log RPC key (task 27) to rehearse real pools with liquidity. Next: Phase 8 (curator bot) on owner's go.

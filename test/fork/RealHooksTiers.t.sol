@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Test, console2} from "forge-std/Test.sol";
 import {HookInspector} from "../../src/inspector/HookInspector.sol";
 import {Inspection, Tier} from "../../src/types/Inspection.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {ExitSimulator} from "../../src/simulator/ExitSimulator.sol";
+import {VerdictRegistry} from "../../src/registry/VerdictRegistry.sol";
+import {RegistryVerdict, StoredVerdict} from "../../src/types/Record.sol";
+import {ForkToken} from "./ForkBase.sol";
 
 /// @notice L9 (task 37) MEASUREMENT, not part of the normal suite: run with `REAL_HOOKS=1`.
 /// Runs the inspector on a sample of real Ethereum-mainnet hooks from Uniswap/hooklist (metadata `upgradeable` is the
@@ -62,5 +72,78 @@ contract RealHooksTiersTest is Test {
         console2.log("T3", byTier[3]);
         console2.log("safeButT3", safeT3);
         console2.log("listedUpgradeableNotT3", upgNotT3);
+    }
+
+    // ================================================================ task 13: full rehearsal of real hook code
+    IPoolManager constant PM = IPoolManager(0x000000000004444c5dc75cB358380D2e3dE08A90);
+    IPositionManager constant POSM = IPositionManager(0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e);
+    uint160 constant SQRT_1_1 = 79228162514264337593543950336;
+
+    /// @dev Real hook CODE on Ethereum mainnet, a FRESH pool of two test tokens initialised against it (real pools can't
+    /// be enumerated on a public RPC). Prints one line per hook: tier, whether a pool could be initialised, verdict.
+    function test_rehearseRealHooks() public {
+        if (!vm.envOr("REAL_HOOKS", false)) vm.skip(true);
+        vm.createSelectFork(vm.envOr("MAINNET_RPC", string("https://ethereum-rpc.publicnode.com")), vm.envOr("ETH_BLOCK", uint256(0)));
+        HookInspector insp = new HookInspector();
+        ExitSimulator sim = new ExitSimulator(PM, POSM, 3_000_000);
+        VerdictRegistry reg = new VerdictRegistry(sim, insp, 30, 1, 50);
+        Row[] memory rows = abi.decode(vm.parseJson(vm.readFile("test/data/real_hooks_ethereum_sample.json")), (Row[]));
+        ForkToken a = new ForkToken("A");
+        ForkToken b = new ForkToken("B");
+        (address lo, address hi) = address(a) < address(b) ? (address(a), address(b)) : (address(b), address(a));
+        uint256 maxHooks = vm.envOr("MAX_HOOKS", uint256(200));
+        uint256 done;
+        for (uint256 i; i < rows.length && done < maxHooks; i++) {
+            Row memory r = rows[i];
+            Inspection memory x = insp.inspect(r.a);
+            if (!x.liquidityCallbacks) continue; // T0: nothing to rehearse
+            done++;
+            _one(reg, r, x, lo, hi);
+        }
+        console2.log("rehearsed", done);
+    }
+
+    function _one(VerdictRegistry reg, Row memory r, Inspection memory x, address lo, address hi) internal {
+        string memory head = string.concat(
+            "REAL ", vm.toString(r.a), " | ", r.n, " | flags=", vm.toString(uint256(x.flags)), " | tier=T", vm.toString(uint256(x.tier))
+        );
+        PoolKey memory k = PoolKey(Currency.wrap(lo), Currency.wrap(hi), 3000, 60, IHooks(r.a));
+        bool ok = _init(k);
+        if (!ok) {
+            k.fee = 0x800000; // dynamic fee
+            ok = _init(k);
+        }
+        if (!ok) {
+            k.fee = 3000;
+            k.tickSpacing = 1;
+            ok = _init(k);
+        }
+        if (!ok) {
+            console2.log(string.concat(head, " | INIT_FAILED (hook rejects a plain test pool)"));
+            return;
+        }
+        try reg.recordCanonical(k) returns (RegistryVerdict v) {
+            (, StoredVerdict memory rec) = reg.latest(PoolIdLibrary.toId(k));
+            console2.log(
+                string.concat(
+                    head, " | verdict=", vm.toString(uint256(v)), " | haircutBps=", vm.toString(uint256(rec.haircutBps)),
+                    " | dec=", vm.toString(uint256(rec.decreaseVerdict)), " burn=", vm.toString(uint256(rec.burnVerdict))
+                )
+            );
+        } catch (bytes memory e) {
+            console2.log(string.concat(head, " | RECORD_REVERTED ", vm.toString(bytes4(e))));
+        }
+    }
+
+    function _init(PoolKey memory k) internal returns (bool) {
+        try PM.initialize(k, SQRT_1_1) {
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    function _id(PoolKey memory k) internal pure returns (PoolId) {
+        return PoolIdLibrary.toId(k);
     }
 }

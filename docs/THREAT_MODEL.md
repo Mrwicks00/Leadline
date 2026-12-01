@@ -81,3 +81,6 @@ Pools at extreme prices (tested up to tick +/-880,000) are rehearsed at a size t
 - Closed: gas-fingerprint distinction between rehearsal and real move (H14). Real moves use the same cap and call frame as rehearsals.
 - Still stated: a hook can fingerprint tiny differences we cannot equalise (cold vs warm storage, the position's age, calldata length, price). Post-checks on deposits/withdrawals/claims turn a charge into a blocked slice; the curator's `exit` has no post-check by design (a revert would trap funds), so a hook that fingerprints exits exactly could still charge it. Bound: one position's first-tranche cap times the hook's fee.
 - Invariants run at 12 runs x 12 calls because each call is a fork call; raise with a faster RPC.
+
+## Update 2026-12-01 — real hooks (Phase 7)
+Real hook code was rehearsed on fresh pools only. Hooks that need per-pool setup are not judged (BLOCK_ADD / init rejected); hooks that treat established pools, other callers or later moments differently are not visible on a fresh pool. Real pools with liquidity remain untested until an archive RPC is available.

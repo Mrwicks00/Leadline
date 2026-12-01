@@ -35,7 +35,7 @@ Order of work: `docs/BUILD_ORDER.md`.
 | 11 | Unit, fuzz, invariant tests | done | Gate unbypassable; simulator leaves no state; share accounting holds |
 | 12 | Adversarial tests | done | Hostile hooks, reentrancy, gas griefing, hookData-dependent hooks |
 | 24 | Test: vault rehearsing as itself defeats H2 (LockerAware) | done | Added 2026-11-20. Pass = hook can't charge the vault's real move while staying honest to its rehearsal. Fail → task 10 becomes todo |
-| 13 | Fork tests against real hooks from Uniswap/hooklist | todo | V-10 |
+| 13 | Fork tests against real hooks from Uniswap/hooklist | done | 57 real Ethereum hooks rehearsed on a fork (18 PASS incl. 7 with removal flags, 3 with return-delta; 6 BLOCK_ADD; 33 INIT_FAILED). Fresh pools, not real pools with liquidity (needs archive RPC). Results in docs/REAL_HOOKS.md. Done 2026-12-01. |
 
 ## E. Deployment
 | # | Task | Status | Notes |
