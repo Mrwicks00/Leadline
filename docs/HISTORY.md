@@ -112,3 +112,6 @@ Shipped: measurement test (skipped unless REAL_HOOKS=1) + sample data + docs/REA
 
 ## 2026-11-30 — L11 (task 39)
 Shipped: price-sized liquidity (`sizedLiquidity`, `canonicalParams(key)` now view + pure overload), unit fuzz + extreme-price tests, fork test on pools at ticks +/-880,000 and 276,000. 183 pass, 1 skipped (real-hook measurement). All 11 limits worked through (see TASKS). Next phases per BUILD_ORDER: 6 (tasks 11, 12, 24), 7 (real hooks), 8 (bot), 9 (deploy), 10 (frontend), 11 (submission) — each on owner's go.
+
+## 2026-12-01 — Phase 6 (tasks 11, 12, 24)
+Shipped: 3 adversarial/task-24 tests (LeadlineVaultAdversarial), 4 invariants (LeadlineVaultInvariant), H14_GasAware, and a vault fix (same-gas-cap real moves). 190 tests pass, 1 skipped. Vault 24,172 B (404 spare). Task 24 passed so task 10 stays deferred. Next: Phase 7 (real hooks) on owner's go.

@@ -63,7 +63,7 @@ abstract contract VaultBase is ForkBase {
     address bob = address(0xB0);
     address eve = address(0xE0);
 
-    function setUp() public {
+    function setUp() public virtual {
         _forkSetUp();
         insp = new HookInspector();
         exitMath = new ExitMath();

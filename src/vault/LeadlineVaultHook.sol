@@ -541,7 +541,8 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         params[0] = abi.encode(
             rp.key, rp.tickLower, rp.tickUpper, uint256(rp.liquidity), _u128(max0), _u128(max1), address(this), rp.hookData
         );
-        positionManager.modifyLiquiditiesWithoutUnlock(actions, params);
+        _requireSliceGas();
+        positionManager.modifyLiquiditiesWithoutUnlock{gas: maxGasPerPhase}(actions, params);
         uint256 paid0 = _settlePositionManagerDebt(currency0, address(this), address(this));
         uint256 paid1 = _settlePositionManagerDebt(currency1, address(this), address(this));
         return abi.encode(tokenId, paid0, paid1);
@@ -564,7 +565,10 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
             actions[k] = bytes1(uint8(Actions.BURN_POSITION));
             params[k] = abi.encode(p.tokenId, uint128(0), uint128(0), p.hookData);
         }
-        if (actions.length > 0) positionManager.modifyLiquiditiesWithoutUnlock(actions, params);
+        if (actions.length > 0) {
+            _requireSliceGas();
+            positionManager.modifyLiquiditiesWithoutUnlock{gas: maxGasPerPhase}(actions, params);
+        }
         (uint256 out0, uint256 out1) = _takePositionManagerCredit(address(this));
         return abi.encode(out0, out1);
     }
@@ -595,6 +599,7 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
             if (_positions[i].tokenId != tokenId) continue;
             claims[tokenId][who] = 0;
             _positions[i].earmarked -= uint128(dl);
+            _requireSliceGas();
             _sliceChecked(KIND_DECREASE, i, dl, !accept);
             (uint256 out0, uint256 out1) = _takePositionManagerCredit(receiver);
             return abi.encode(out0, out1);
@@ -610,6 +615,9 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         _takePositionManagerCredit(address(this));
     }
 
+    /// @dev Extra gas handed to the isolated self-call so the PositionManager call inside it gets EXACTLY the per-phase cap,
+    /// the same frame the rehearsal uses: a hook can't tell a capped rehearsal from a real move by `gasleft()`.
+    uint256 private constant SLICE_OVERHEAD = 150_000;
     uint8 private constant KIND_FEES = 0; // DECREASE 0: credits accrued fees
     uint8 private constant KIND_INCREASE = 1; // deposit: INCREASE by ceil(eff_i * amt / supply)
     uint8 private constant KIND_DECREASE = 2; // withdraw: DECREASE by floor(eff_i * amt / supply)
@@ -627,7 +635,7 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
             if (kind == KIND_FEES) {
                 if (liq > 0) {
                     _requireSliceGas();
-                    try this.slice{gas: maxGasPerPhase}(kind, i, 0) {} catch {}
+                    try this.slice{gas: maxGasPerPhase + SLICE_OVERHEAD}(kind, i, 0) {} catch {}
                 }
                 continue;
             }
@@ -635,10 +643,11 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
             uint256 dl = kind == KIND_INCREASE ? _mulDivUp(eff, amt, supply) : (eff * amt) / supply;
             if (dl == 0) continue;
             if (kind == KIND_INCREASE) {
+                _requireSliceGas();
                 _sliceChecked(kind, i, dl, true);
             } else {
                 _requireSliceGas();
-                try this.slice{gas: maxGasPerPhase}(kind, i, dl) {}
+                try this.slice{gas: maxGasPerPhase + SLICE_OVERHEAD}(kind, i, dl) {}
                 catch {
                     p.earmarked += uint128(dl);
                     claims[p.tokenId][leaver] += dl;
@@ -657,7 +666,7 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
     /// @dev Before each isolated slice: the cap must really be available, so a slice is never reported blocked just
     /// because the caller supplied too little gas (a loud revert instead).
     function _requireSliceGas() private view {
-        uint256 need = (maxGasPerPhase * 64) / 63 + 100_000;
+        uint256 need = ((maxGasPerPhase + SLICE_OVERHEAD) * 64) / 63 + 100_000;
         if (gasleft() < need) revert InsufficientGas(gasleft(), need);
     }
 
@@ -686,7 +695,7 @@ contract LeadlineVaultHook is BaseHook, IUnlockCallback {
         bytes[] memory params = new bytes[](1);
         uint128 bound = inc ? type(uint128).max : 0;
         params[0] = abi.encode(p.tokenId, dl, bound, bound, p.hookData);
-        positionManager.modifyLiquiditiesWithoutUnlock(actions, params);
+        positionManager.modifyLiquiditiesWithoutUnlock{gas: maxGasPerPhase}(actions, params);
         if (check) {
             (uint160 sqrtP, int24 tick,,) = poolManager.getSlot0(p.key.toId());
             (uint256 r0, uint256 r1) = exitMath.referenceAmounts(sqrtP, tick, p.tickLower, p.tickUpper, uint128(dl));

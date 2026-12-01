@@ -76,3 +76,8 @@ Measured: 7.6% of safe real hooks are wrongly T3 (safe side); 10% of listed-upgr
 
 ## Update 2026-11-30 — extreme prices (L11)
 Pools at extreme prices (tested up to tick +/-880,000) are rehearsed at a size that fits. Still stated: at the very edge of the price range even the minimum liquidity costs more than the target (the amounts still fit int128); the other token's amount can be a few wei at extreme prices, so haircuts on it are measured against tiny numbers (the larger token carries the verdict); a hook that keys on exact amounts is not covered (H3).
+
+## Update 2026-12-01 — Phase 6
+- Closed: gas-fingerprint distinction between rehearsal and real move (H14). Real moves use the same cap and call frame as rehearsals.
+- Still stated: a hook can fingerprint tiny differences we cannot equalise (cold vs warm storage, the position's age, calldata length, price). Post-checks on deposits/withdrawals/claims turn a charge into a blocked slice; the curator's `exit` has no post-check by design (a revert would trap funds), so a hook that fingerprints exits exactly could still charge it. Bound: one position's first-tranche cap times the hook's fee.
+- Invariants run at 12 runs x 12 calls because each call is a fork call; raise with a faster RPC.

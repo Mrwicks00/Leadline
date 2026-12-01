@@ -32,9 +32,9 @@ Order of work: `docs/BUILD_ORDER.md`.
 ## D. Testing
 | # | Task | Status | Notes |
 |---|---|---|---|
-| 11 | Unit, fuzz, invariant tests | todo | Gate unbypassable; simulator leaves no state; share accounting holds |
-| 12 | Adversarial tests | todo | Hostile hooks, reentrancy, gas griefing, hookData-dependent hooks |
-| 24 | Test: vault rehearsing as itself defeats H2 (LockerAware) | todo | Added 2026-11-20. Pass = hook can't charge the vault's real move while staying honest to its rehearsal. Fail → task 10 becomes todo |
+| 11 | Unit, fuzz, invariant tests | done | Gate unbypassable; simulator leaves no state; share accounting holds |
+| 12 | Adversarial tests | done | Hostile hooks, reentrancy, gas griefing, hookData-dependent hooks |
+| 24 | Test: vault rehearsing as itself defeats H2 (LockerAware) | done | Added 2026-11-20. Pass = hook can't charge the vault's real move while staying honest to its rehearsal. Fail → task 10 becomes todo |
 | 13 | Fork tests against real hooks from Uniswap/hooklist | todo | V-10 |
 
 ## E. Deployment
