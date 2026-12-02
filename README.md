@@ -6,7 +6,7 @@ UHI11 Hookathon · Active Management & Curation · Project ID **HK-UHI11-1301** 
 
 Some v4 hooks keep a cut when you withdraw, or never let you withdraw at all. Reading a hook's permission flags does not tell you which. Leadline *rehearses* a real deposit and a real withdrawal through the real PositionManager path, measures what comes back, and reverts. A vault that uses the rehearsal as its gate only enters pools whose exits actually work.
 
-- **Live demo page:** `cd app && npm install && npm run dev`: pick a pool or paste a hook address, get an exit report (amount in, amount back, the hook's cut, tier, verdict) from a read-only call against our deployment.
+- **Live demo page:** `cd app && npm install && npm run dev`. On Unichain Sepolia: pick a pool or paste a hook address and get an exit report (amount in, amount back, the hook's cut, tier, verdict) from a read-only call against our deployment. On Unichain and Ethereum: scan any real hook's code and see its tier and its name from the Uniswap hooklist (the inspector's bytecode is injected with an `eth_call` state override, so nothing is deployed on those chains).
 - **Deployed and used:** contracts below are live; the curator bot ran against them (`bot/LIVE_RUN_2026-12-01.log`).
 
 ## How it works

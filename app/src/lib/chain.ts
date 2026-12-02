@@ -130,3 +130,61 @@ export async function readBook(): Promise<Book> {
   );
   return { block, supply, idle0: idle[0], idle1: idle[1], probeMaxAge, positions };
 }
+
+// ───────────────────────── scanning real hooks on other chains
+import { INSPECTOR_CODE } from "./inspectorCode";
+
+export type ChainId = "sepolia" | "unichain" | "ethereum";
+export const CHAINS: Record<ChainId, { label: string; rpc: string; explorer: string; mode: "rehearse" | "scan" }> = {
+  sepolia: { label: "Unichain Sepolia", rpc: RPC, explorer: EXPLORER, mode: "rehearse" },
+  unichain: { label: "Unichain", rpc: "https://mainnet.unichain.org", explorer: "https://uniscan.xyz", mode: "scan" },
+  ethereum: { label: "Ethereum", rpc: "https://ethereum-rpc.publicnode.com", explorer: "https://etherscan.io", mode: "scan" },
+};
+
+/** Real hooks from the Uniswap hooklist, so there is something to paste. Names come from the hooklist. */
+export const REAL_EXAMPLES: Record<"unichain" | "ethereum", { name: string; hook: `0x${string}`; why: string }[]> = {
+  unichain: [
+    { name: "Aegis v3 Hook", hook: "0x88c9ff9fc0b22cca42265d3f1d1c2c39e41cdacc", why: "Callbacks only, no warning signs" },
+    { name: "LiquidityPenaltyHook", hook: "0x0050e651c7b8662f4e17c589b6387db8f7488503", why: "Can adjust what an exit pays" },
+    { name: "BunniHook", hook: "0x000052423c1db6b7ff8641b85a7eefc7b2791888", why: "Delegates to a library: flagged T3" },
+    { name: "Counter", hook: "0xcd5acbecd61727709729148ae770b3a390294ac0", why: "A simple example hook" },
+  ],
+  ethereum: [
+    { name: "VolatilityGuardHookV2", hook: "0xd08933577167168a997142af2513f44ef4d1f5df", why: "Return-delta flag, can take a cut" },
+    { name: "AICEHook", hook: "0xb92062274798f2732dca315cf7185884e7295d57", why: "Return-delta flag and an owner" },
+    { name: "Claus", hook: "0x37bfb8ac7c960e558657871d41ca70e07e7dbfff", why: "A proxy: upgradeable code" },
+    { name: "FairTradeHook", hook: "0xede8ec3dbb11055a736612e174ab7b0b41028ac0", why: "Has an owner() admin" },
+  ],
+};
+
+const FLAG_NAMES: [number, string][] = [
+  [13, "beforeInitialize"], [12, "afterInitialize"], [11, "beforeAddLiquidity"], [10, "afterAddLiquidity"],
+  [9, "beforeRemoveLiquidity"], [8, "afterRemoveLiquidity"], [7, "beforeSwap"], [6, "afterSwap"], [5, "beforeDonate"], [4, "afterDonate"],
+  [3, "beforeSwapReturnDelta"], [2, "afterSwapReturnDelta"], [1, "afterAddLiquidityReturnDelta"], [0, "afterRemoveLiquidityReturnDelta"],
+];
+export const flagsOf = (f: number) => FLAG_NAMES.filter(([b]) => (f >> b) & 1).map(([, n]) => n);
+
+export type Scan = {
+  chain: ChainId; hook: `0x${string}`; name?: string; blurb?: string; listedUpgradeable?: boolean;
+  tier: number; flags: string[]; liquidityCallbacks: boolean; returnDelta: boolean; delegatecall: boolean;
+  proxy: boolean; hasOwner: boolean; owner: `0x${string}`; upgradeable: boolean; noCode: boolean; codeSize: bigint;
+};
+
+const INSPECTOR_AT = "0x000000000000000000000000000000000000ea5e" as const;
+
+/** Inspect a hook's code on ANY chain: the inspector's bytecode is injected with an eth_call state override, so nothing is deployed there. */
+export async function scan(chain: "unichain" | "ethereum", hook: `0x${string}`): Promise<Scan> {
+  const c = createPublicClient({ transport: http(CHAINS[chain].rpc) });
+  const ins = await c.readContract({
+    address: INSPECTOR_AT, abi: inspectorAbi, functionName: "inspect", args: [hook],
+    stateOverride: [{ address: INSPECTOR_AT, code: INSPECTOR_CODE as `0x${string}` }],
+  });
+  const names = (await import("./hooknames.json")).default as Record<string, Record<string, { n: string; d: string; u: boolean }>>;
+  const listed = names[chain]?.[hook.toLowerCase()];
+  return {
+    chain, hook, name: listed?.n, blurb: listed?.d, listedUpgradeable: listed?.u, tier: Number(ins.tier), flags: flagsOf(Number(ins.flags)),
+    liquidityCallbacks: ins.liquidityCallbacks, returnDelta: ins.returnDelta, delegatecall: ins.delegatecallOp,
+    proxy: ins.eip1967Slot || ins.eip1967Beacon || ins.eip1167Clone || ins.eip7702Delegated,
+    hasOwner: ins.hasOwner, owner: ins.owner, upgradeable: ins.upgradeable, noCode: ins.noCode, codeSize: ins.codeSize,
+  };
+}

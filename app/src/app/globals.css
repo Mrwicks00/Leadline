@@ -214,3 +214,15 @@ td b { font-family: var(--f-display), system-ui, sans-serif; font-weight: 650; d
 @media (min-width: 640px) { .addr li { grid-template-columns: 170px 1fr; gap: 16px; align-items: baseline; } }
 .addr span { font-family: var(--f-mono), ui-monospace, monospace; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: rgba(232,239,234,.5); }
 .addr a { font-family: var(--f-mono), ui-monospace, monospace; font-size: 12.5px; color: var(--dusk); word-break: break-all; }
+
+/* network tabs and scan card */
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+.tab { font-family: var(--f-mono), ui-monospace, monospace; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); background: transparent; border: 1px solid var(--line); border-radius: 99px; padding: 7px 12px; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.tab:hover:not(:disabled) { border-color: var(--teal); color: var(--ink); }
+.tab.on { background: var(--ink); border-color: var(--ink); color: var(--paper-3); }
+.tab:disabled { cursor: progress; opacity: .7; }
+.scan-blurb { font-size: 15.5px; color: var(--ink-2); margin: -10px 0 18px; max-width: 46em; }
+.scan-h { font-family: var(--f-mono), ui-monospace, monospace; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 6px; }
+.scan-p { font-family: var(--f-display), system-ui, sans-serif; font-weight: 600; font-size: 18px; margin: 0; }
+.scan-flags { font-family: var(--f-mono), ui-monospace, monospace; font-size: 12px; line-height: 1.9; color: var(--ink-2); margin: 0; }
+.scan-note { font-size: 15px; font-style: italic; color: var(--ink-2); margin: 14px 0 0; max-width: 54em; }
