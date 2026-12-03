@@ -1,57 +1,72 @@
 # Leadline
 
-UHI11 Hookathon · Active Management & Curation · Project ID **HK-UHI11-1301** · Unichain Sepolia (1301)
+A vault for Uniswap v4 that checks it can get its money out of a pool before it puts money in.
 
-**A curated liquidity vault for Uniswap v4 whose curator cannot move depositor money into a pool it cannot safely exit.**
+UHI11 hookathon · Active Management & Curation · Project ID **HK-UHI11-1301** · Unichain Sepolia · by Lycantho
 
-Some v4 hooks keep a cut when you withdraw, or never let you withdraw at all. Reading a hook's permission flags does not tell you which. Leadline *rehearses* a real deposit and a real withdrawal through the real PositionManager path, measures what comes back, and reverts. A vault that uses the rehearsal as its gate only enters pools whose exits actually work.
+## The problem
 
-- **Live demo page:** `cd app && npm install && npm run dev`. On Unichain Sepolia: pick a pool or paste a hook address and get an exit report (amount in, amount back, the hook's cut, tier, verdict) from a read-only call against our deployment. On Unichain and Ethereum: scan any real hook's code and see its tier and its name from the Uniswap hooklist (the inspector's bytecode is injected with an `eth_call` state override, so nothing is deployed on those chains).
-- **Deployed and used:** contracts below are live; the curator bot ran against them (`bot/LIVE_RUN_2026-12-01.log`).
+Uniswap v4 lets anyone attach a hook to a pool. A hook is a small contract that runs when people swap, add liquidity or remove liquidity. Most hooks are fine. Some are not. A hook can keep part of everything you withdraw, or make the withdrawal fail, or act honest at first and change later.
 
-## How it works
+Vaults and curator bots pick the pools they put depositors' money in. Most of them look at the hook's permission flags. A flag only tells you the hook has a remove callback. It does not tell you what you get back when you withdraw.
 
-```
- curator bot ──ask──► VerdictRegistry (public verdicts, 4 standard shapes, worst wins, short freshness)
-      │                    ▲ rehearses via ExitSimulator (one-off funded actor, reverted) + HookInspector (bytecode tiers)
-      ▼
- LeadlineVaultHook ── repeats the rehearsal AS ITSELF inside the same transaction as every move
-      │                (same caller the hook will really face), then checks the real move against a same-instant reference
-      └─ owner allowlist of pools · caps · probes of aged positions · quarantine · claims instead of stuck withdrawals
-```
+If the curator picks the wrong pool, the depositors pay for it.
 
-1. **Simulator:** add liquidity, remove it (both the decrease and the burn exit), read the deltas, revert with a report. Bounded gas and bounded returndata; a hook that burns its gas is a block, not a pass.
-2. **Inspector:** reads the hook's bytecode (opcode walk, proxy and delegatecall patterns) and assigns a tier T0-T3.
-3. **Registry:** publishes the latest verdict per pool, worst of four standard shapes (full range, narrow band at the price, small and large size), sized from the pool price. A verdict is only fresh for a short window.
-4. **Vault:** shares are pro-rata liquidity in kind, never priced from spot. On entry it re-rehearses as itself; real moves run under the same gas cap and call frame as the rehearsal; each withdrawal is checked against what a hook-free exit pays, and a slice that pays less becomes the leaver's claim instead of a silent fee. Probes catch hooks that change after entry (admin flips, age-based fees) and quarantine the position.
-5. **Revert adapter:** answers a lender's `quoteProtocolFees` from the registry (fees only, fails closed), plus a never-reverting `tryQuote`.
+## What Leadline does
 
-## What we tested
+Before the vault puts money in a pool, it tries the pool. It adds liquidity, removes it, and measures what came back and what the hook kept. Then it reverts everything, so nothing is spent and the pool is not touched. If the withdrawal gives back less than it should, or fails, the vault does not go in.
 
-- **190 contract tests** (Foundry; 115+ on a pinned Unichain Sepolia fork): unit, fuzz, four vault invariants (1,200 random calls each at the largest run), and hostile hooks written to attack the design: sender-aware, locker-aware, hookData-aware, time bomb, upgradeable proxy, gas griefer, returndata bomb, reentrant, age-gated, admin flip, lock switch, partial-size and `tx.origin`-aware, gas-aware. The full table, including what is **not** caught, is in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
-- **Real hooks:** 134 real Ethereum hooks scanned for tiers (9 safe hooks wrongly flagged as proxies, 1 listed-upgradeable hook missed), and about 117 real hook contracts rehearsed on mainnet forks (Ethereum, Unichain): [`docs/REAL_HOOKS.md`](docs/REAL_HOOKS.md). These ran on **fresh pools of our own**, not on live pools with liquidity.
-- **Bot:** 12 unit tests; run on an anvil fork (including the admin-flip story: probe, quarantine, vault refuses new entries, bot exits) and live.
+The curator still chooses the pool, the amount and the timing. It cannot skip the check, because the vault runs the check itself in the same transaction as the move.
 
-## Limits, stated plainly
+## The parts
 
-A rehearsal is a statement about *now*. A hook that changes later is handled by probes and the vault's own checks, not by the rehearsal. Storage-based upgrades are invisible to a bytecode scan. Hooks that need per-pool setup read as blocked on a fresh pool. Real pools with liquidity are not yet rehearsed. The curator's emergency exit has no post-check on purpose (a revert would trap funds). The demo uses open-mint tokens and one key as owner and curator. Details and the tests behind each: [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
+| Part | What it does | Folder |
+|---|---|---|
+| Simulator | Runs the deposit and the withdrawal and reports what came back | `src/simulator` |
+| Inspector | Reads a hook's bytecode and gives it a tier, T0 to T3 | `src/inspector` |
+| Registry | Public record of the latest result for each pool | `src/registry` |
+| Vault | The curated vault. It re-checks every move itself | `src/vault` |
+| Revert adapter | Answers Revert's lender about fees, using the registry | `src/adapters` |
+| Curator bot | Keeps results fresh, enters only pools that pass, probes old positions | `bot` |
+| Website | Pick a pool, see the result | `app` |
 
-## Integrate
+The vault is also a v4 hook itself. It has its own pool, and it uses the hook callbacks so that only the vault can add or remove liquidity there.
 
-- **A curator or rebalancer:** call `VerdictRegistry.recordCanonical(key)` then `latest(poolId)`; enter only on `PASS`. Or run the vault: the curator calls `enter` and the vault repeats the rehearsal itself. See `bot/` for a complete loop.
-- **A vault:** inherit the rehearsal engine (`src/simulator/ExitRehearsal.sol`) and rehearse as yourself in the same transaction as the move.
-- **Revert (lender):** register `RevertFeeQuoterAdapter` as the fee quoter for a hook; use `tryQuote` where a revert would block unrelated valuations.
+## How the vault protects depositors
 
-## Deployed (Unichain Sepolia, 2026-12-01)
+- The curator can only use pools the owner approved. It picks amounts and timing, nothing else.
+- On entry the vault repeats the rehearsal itself. Real moves run with the same gas limit as the rehearsal, so a hook can't tell them apart.
+- Positions get probed as they age. If a probe fails, the position is quarantined and new deposits stop until the exit works again.
+- Every deposit and withdrawal is compared with what a hook-free move would give. If a slice pays less, it is not taken silently.
+- One stuck position can't block everyone. The person withdrawing gets the rest, and the stuck part becomes a claim they can redeem later.
+- There are position caps, and a small first amount into any new pool.
+- Shares are a slice of the vault's positions. They are never priced from the spot price.
+
+## What I tested
+
+190 contract tests pass. Most of them run on a fork of the real Unichain Sepolia contracts.
+
+- Unit tests and fuzz tests.
+- Four invariants: nobody withdraws more than they put in, the curator holds nothing, every position is in an approved pool, and everyone can always leave. The biggest run was 1,200 random calls for each one.
+- Hostile hooks I wrote to attack it: a hook that is honest only to one caller, one that charges only small amounts, a time bomb, an admin who turns a fee on later, an upgradeable proxy, a gas burner, a huge revert data bomb, a reentrant hook, and one that tells a rehearsal from a real move by checking the gas left. That last one got through my first version. I fixed it and kept the test.
+- The curator bot has 12 tests and ran live against the deployed contracts.
+
+## Real hooks
+
+I ran the full rehearsal on about 117 real hooks from the Uniswap hooklist, on local forks of Ethereum and Unichain. On Ethereum, 18 of 57 passed. Three of them have a return-delta flag and still paid out in full. I also scanned 134 real hooks with the inspector. Nine safe hooks were wrongly marked as proxies, so the vault owner has an override for hooks whose only warning sign is a plain delegatecall.
+
+These ran on fresh pools I created, not on live pools with liquidity. The names, addresses and results are in [`docs/REAL_HOOKS.md`](docs/REAL_HOOKS.md). A list of hook addresses you can try is in [`docs/HOOK_ADDRESSES.md`](docs/HOOK_ADDRESSES.md).
+
+## Live on Unichain Sepolia
 
 | Contract | Address |
 |---|---|
-| LeadlineVaultHook (vault) | [`0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00`](https://unichain-sepolia.blockscout.com/address/0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00) |
-| VerdictRegistry | [`0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4`](https://unichain-sepolia.blockscout.com/address/0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4) |
-| ExitSimulator | [`0x440F1D0CDf1477f123781c56f8B0A797B7de1604`](https://unichain-sepolia.blockscout.com/address/0x440F1D0CDf1477f123781c56f8B0A797B7de1604) |
-| HookInspector | [`0xe8b716ce7e776E45982775575955bCA77A82829F`](https://unichain-sepolia.blockscout.com/address/0xe8b716ce7e776E45982775575955bCA77A82829F) |
-| ExitMath | [`0x92ED6528ddD832384FA3439CD6DD28BD78b72E07`](https://unichain-sepolia.blockscout.com/address/0x92ED6528ddD832384FA3439CD6DD28BD78b72E07) |
-| RevertFeeQuoterAdapter | [`0xbD0436733498b56A45EEB8C106843eC7D39356b0`](https://unichain-sepolia.blockscout.com/address/0xbD0436733498b56A45EEB8C106843eC7D39356b0) |
+| Vault (LeadlineVaultHook) | [`0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00`](https://unichain-sepolia.blockscout.com/address/0x624De81C19e4b2C2E46945424FEf8A4c6e45aA00) |
+| Verdict registry | [`0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4`](https://unichain-sepolia.blockscout.com/address/0xE8c17a51A79C10B4E91B69d8958A8441a72AD6F4) |
+| Exit simulator | [`0x440F1D0CDf1477f123781c56f8B0A797B7de1604`](https://unichain-sepolia.blockscout.com/address/0x440F1D0CDf1477f123781c56f8B0A797B7de1604) |
+| Hook inspector | [`0xe8b716ce7e776E45982775575955bCA77A82829F`](https://unichain-sepolia.blockscout.com/address/0xe8b716ce7e776E45982775575955bCA77A82829F) |
+| Exit math helper | [`0x92ED6528ddD832384FA3439CD6DD28BD78b72E07`](https://unichain-sepolia.blockscout.com/address/0x92ED6528ddD832384FA3439CD6DD28BD78b72E07) |
+| Revert fee adapter | [`0xbD0436733498b56A45EEB8C106843eC7D39356b0`](https://unichain-sepolia.blockscout.com/address/0xbD0436733498b56A45EEB8C106843eC7D39356b0) |
 | Demo hook: plain | [`0x84201fdf3B02D9EA0cC557239b35d66aAae00300`](https://unichain-sepolia.blockscout.com/address/0x84201fdf3B02D9EA0cC557239b35d66aAae00300) |
 | Demo hook: 5% exit fee | [`0x9eca6C7A3bd065b60AB24BCD7451cE69cf060101`](https://unichain-sepolia.blockscout.com/address/0x9eca6C7A3bd065b60AB24BCD7451cE69cf060101) |
 | Demo hook: exit lock | [`0xfc6b3527E120D64De41eDE7aa055C42492dd4200`](https://unichain-sepolia.blockscout.com/address/0xfc6b3527E120D64De41eDE7aa055C42492dd4200) |
@@ -59,17 +74,44 @@ A rehearsal is a statement about *now*. A hook that changes later is handled by 
 | Demo token LLA | [`0x84469494a79537902b9B9c8Be5331380b6CD897d`](https://unichain-sepolia.blockscout.com/address/0x84469494a79537902b9B9c8Be5331380b6CD897d) |
 | Demo token LLB | [`0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d`](https://unichain-sepolia.blockscout.com/address/0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d) |
 
-Tx hashes: `deployments/unichain-sepolia.json`. Explorer source verification was rate-limited when we deployed; see `docs/HISTORY.md` for its status.
+The vault and the two demo tokens are verified on the explorer. I submitted the rest, but the explorer kept rate limiting me. They are deployed and working, and the source is in this repo. Transaction hashes are in `deployments/unichain-sepolia.json`.
 
-## Run it
+The demo uses open-mint test tokens, and one key is both owner and curator. A real deployment would split those roles.
+
+## The website
+
+On the **Unichain Sepolia** tab you pick one of four demo pools, or paste a hook address, and the site runs the real rehearsal and shows what went in, what came back and what the hook kept.
+
+On the **Unichain** and **Ethereum** tabs you can scan any real hook. That reads the hook's code, gives it a tier, and shows its name from the Uniswap hooklist. It is a scan only. The full rehearsal needs a pool and our contracts on that chain, and I only deployed on Sepolia.
+
+## Run it yourself
+
+You need [Foundry](https://book.getfoundry.sh) and Node 20 or newer.
 
 ```
-forge build && forge test                         # contract tests (fork tests use UNICHAIN_SEPOLIA_RPC from .env)
-cd bot && npm install && npm test                 # bot tests;  npm run dry  = one tick, no transactions
-cd app && npm install && npm run dev              # the page on http://localhost:3000
-forge script script/Deploy.s.sol --rpc-url $UNICHAIN_SEPOLIA_RPC --broadcast   # redeploy (needs PRIVATE_KEY in .env)
+git clone --recurse-submodules https://github.com/Mrwicks00/Leadline.git
+cd Leadline
+cp .env.example .env        # add UNICHAIN_SEPOLIA_RPC (and PRIVATE_KEY if you want to deploy)
+
+forge build
+forge test                  # the fork tests use UNICHAIN_SEPOLIA_RPC
+
+cd bot && npm install && npm test        # bot tests. "npm run dry" does one run without sending anything
+cd ../app && npm install && npm run dev  # the website on http://localhost:3000
 ```
 
-## Docs
+To deploy your own copy: `forge script script/Deploy.s.sol --rpc-url $UNICHAIN_SEPOLIA_RPC --broadcast`.
 
-[`CLAUDE.md`](CLAUDE.md) · [`TASKS.md`](TASKS.md) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) · [`docs/REAL_HOOKS.md`](docs/REAL_HOOKS.md) · [`docs/DEMO.md`](docs/DEMO.md) · [`docs/HISTORY.md`](docs/HISTORY.md)
+## What it can't do
+
+- A rehearsal shows what happens now. If a hook changes later, the probes and the vault's own checks catch it, but the rehearsal can't see it coming.
+- A hook that hides its upgrade in storage can't be seen from its bytecode. The inspector missed 1 of 10 upgradeable hooks I tested.
+- Hooks that need their own pool setup fail on a fresh test pool, so they show as blocked even if they are fine.
+- I haven't tested live pools with real liquidity yet.
+- The curator's emergency exit has no post-check on purpose. A revert there would trap the money.
+
+The full list, with the test behind each one, is in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
+
+## More
+
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) · [`docs/DECISIONS.md`](docs/DECISIONS.md) · [`docs/REAL_HOOKS.md`](docs/REAL_HOOKS.md) · [`docs/DEMO.md`](docs/DEMO.md) · [`docs/HISTORY.md`](docs/HISTORY.md) · slide deck: [`deck/Leadline-deck.pptx`](deck/Leadline-deck.pptx)
