@@ -1,6 +1,8 @@
-# Leadline
+<p align="center">
+  <img src="docs/assets/leadline-logo.png" alt="Leadline" width="460">
+</p>
 
-A vault for Uniswap v4 that checks it can get its money out of a pool before it puts money in.
+<p align="center"><b>A vault for Uniswap v4 that checks it can get its money out of a pool before it puts money in.</b></p>
 
 UHI11 hookathon · Active Management & Curation · Project ID **HK-UHI11-1301** · Unichain Sepolia · by Lycantho
 
