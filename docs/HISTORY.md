@@ -130,3 +130,6 @@ Shipped: app/ (Next.js, builds clean, desktop and mobile screenshots reviewed, f
 
 ## 2026-12-01 — Slide deck (owner request)
 deck/Leadline-deck.pptx: 10 slides, plain design, notes per slide (problem, idea, what we built, how the vault protects depositors, tests with screenshots of the real test run, hostile hooks, real hooks by name, live deployment with a site screenshot, limits and next). Built from deck/build2.js; screenshots in deck/shots (terminal output rendered from the real forge and vitest runs). A first, more decorated version was replaced at the owner's request. No PowerPoint or LibreOffice on this machine: validated the file structure, not the rendering.
+
+## 2026-12-04 - explorer verification finished
+All 12 deployed contracts are verified on Blockscout (and on Sourcify). Why the earlier attempts failed: forge compiles every file the vault imports (ExitMath, HookInspector, the simulator, the registry, the adapter, the demo hooks) with the `vault` profile (via-IR, optimizer runs 1), and verification must name that profile (`--compilation-profile vault`); the default profile never matched. Sourcify gave an immediate match / no-match answer per profile, which found it. The explorer's rate limit is why it was slow.

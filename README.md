@@ -76,7 +76,7 @@ These ran on fresh pools I created, not on live pools with liquidity. The names,
 | Demo token LLA | [`0x84469494a79537902b9B9c8Be5331380b6CD897d`](https://unichain-sepolia.blockscout.com/address/0x84469494a79537902b9B9c8Be5331380b6CD897d) |
 | Demo token LLB | [`0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d`](https://unichain-sepolia.blockscout.com/address/0xAF9feA41786a72089D5e34237C18cD4d1b14Cd9d) |
 
-The vault and the two demo tokens are verified on the explorer. I submitted the rest, but the explorer kept rate limiting me. They are deployed and working, and the source is in this repo. Transaction hashes are in `deployments/unichain-sepolia.json`.
+All 12 contracts are verified on the Unichain Sepolia explorer (Blockscout), and also on Sourcify. They were compiled with the repo's `vault` profile (via-IR, runs = 1), so to verify your own copy use `--compilation-profile vault`. Transaction hashes are in `deployments/unichain-sepolia.json`.
 
 The demo uses open-mint test tokens, and one key is both owner and curator. A real deployment would split those roles.
 
